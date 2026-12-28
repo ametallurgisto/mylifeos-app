@@ -1,0 +1,24 @@
+const baseUrl = (process.env.BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+
+async function check(path, expectedStatuses, requiredText, requiredHeaders = {}) {
+  const response = await fetch(`${baseUrl}${path}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+  if (!expectedStatuses.includes(response.status)) throw new Error(`${path} returned ${response.status}`);
+  const body = await response.text();
+  if (requiredText && !body.includes(requiredText)) throw new Error(`${path} did not contain ${requiredText}`);
+  for (const [name, value] of Object.entries(requiredHeaders)) {
+    if (response.headers.get(name) !== value) throw new Error(`${path} is missing the expected ${name} header`);
+  }
+  console.log(`PASS ${path} returned ${response.status}`);
+}
+
+await check("/", [200], "LIFE OS", { "x-frame-options": "DENY", "x-content-type-options": "nosniff", "cross-origin-opener-policy": "same-origin" });
+await check("/login", [200, 307, 308], null);
+await check("/privacy", [200], "Your planner is personal");
+await check("/terms", [200], "Clear expectations");
+await check("/support", [200], "Help without another maze");
+await check("/app", [200, 307, 308], null);
+await check("/access", [307, 308], null);
+await check("/admin/access", [307, 308], null);
+await check("/api/account/export", [401], '"error":"Authentication required."', { "cache-control": "no-store", "x-content-type-options": "nosniff" });
+await check("/api/health", [200], '"status":"ok"');
+console.log("Runtime smoke verification complete.");
