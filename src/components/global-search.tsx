@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { searchPlanner } from "@/app/app/actions";
+import { useAppearance } from "@/components/appearance-provider";
+import { LifeOsIcon } from "@/components/icons";
 import type { PlannerSnapshot } from "@/domain/planner";
 import type { PlannerSearchResult, SearchDestination } from "@/domain/search";
 
@@ -15,6 +17,7 @@ type GlobalSearchProps = {
 };
 
 export function GlobalSearch({ snapshot, cloudMode, open, onOpen, onClose, onNavigate }: GlobalSearchProps) {
+  const { play } = useAppearance();
   const [query, setQuery] = useState("");
   const [remoteResults, setRemoteResults] = useState<PlannerSearchResult[]>([]);
   const [remoteQuery, setRemoteQuery] = useState("");
@@ -83,19 +86,20 @@ export function GlobalSearch({ snapshot, cloudMode, open, onOpen, onClose, onNav
   const showingLoading = cloudMode && ready && (!remoteResultIsCurrent || loading);
 
   function choose(result: PlannerSearchResult) {
+    play("tap");
     onNavigate(result.view);
     closeSearch();
   }
 
   return (
-    <div className="modal-layer search-layer" role="presentation" onMouseDown={(event) => event.currentTarget === event.target && closeSearch()}>
+    <div className="modal-layer search-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) { play("modalClose"); closeSearch(); } }}>
       <section className="search-modal" role="dialog" aria-modal="true" aria-labelledby="search-heading">
         <header className="search-head">
           <div><p className="section-kicker">GLOBAL SEARCH</p><h2 id="search-heading">Find anything in LIFE OS.</h2></div>
-          <button className="modal-close" type="button" onClick={closeSearch} aria-label="Close search">×</button>
+          <button className="modal-close" type="button" onClick={() => { play("modalClose"); closeSearch(); }} aria-label="Close search"><LifeOsIcon name="close" size={18} /></button>
         </header>
         <label className="search-field" htmlFor="global-search-input">
-          <span aria-hidden="true">⌕</span>
+          <span aria-hidden="true"><LifeOsIcon name="search" size={18} /></span>
           <input
             id="global-search-input"
             autoFocus

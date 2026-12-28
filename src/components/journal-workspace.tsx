@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { useAppearance } from "@/components/appearance-provider";
 import type { ReflectionEntry, ReflectionSnapshot, SaveReflectionInput } from "@/domain/planner";
 import type { JournalMode, JournalSaveStatus } from "@/domain/journal";
 import { buildJournalPatterns, filterJournalEntries, journalHasContent, JournalConflictError, SerializedJournalAutosave } from "@/domain/journal";
@@ -9,18 +10,20 @@ import { deleteDailyReflection, saveDailyReflection } from "@/app/app/actions";
 const emptyEntry = (date: string): ReflectionEntry => ({ id: "", date, mode: "quick", body: "", moodRating: null, energyRating: null, win: "", challenge: "", lesson: "", tomorrow: "", gratitude: "", tags: [], version: 0, updatedAt: "" });
 
 export function TodayJournalCard({ reflection, cloudMode, onOpen, onEntryChange }: { reflection: ReflectionSnapshot; cloudMode: boolean; onOpen: (entry: ReflectionEntry) => void; onEntryChange?: (entry: ReflectionEntry) => void }) {
+  const { play } = useAppearance();
   const initial = useMemo(() => reflection.todayEntry ?? emptyEntry(reflection.today), [reflection.todayEntry, reflection.today]);
   const { entry, status, update, flush } = useJournalAutosave(initial, cloudMode, onEntryChange);
   const openFull = async () => onOpen(await flush());
 
   return <aside className="today-journal-card" aria-labelledby="today-journal-heading">
     <div><p className="section-kicker">DAILY JOURNAL</p><h3 id="today-journal-heading">A sentence is enough.</h3><p>Capture what is present without turning it into another task.</p></div>
-    <div className="today-journal-input"><label><span className="sr-only">Today&apos;s journal sentence</span><textarea rows={2} maxLength={10000} value={entry.body} onChange={(event) => update({ body: event.target.value, mode: entry.id ? entry.mode : "quick" })} placeholder="What is on your mind?" /></label><div className="today-journal-signals"><CompactRating label="Quick mood" value={entry.moodRating} onChange={(value) => update({ moodRating: value })} /><CompactRating label="Quick energy" value={entry.energyRating} onChange={(value) => update({ energyRating: value })} /></div></div>
+    <div className="today-journal-input"><label><span className="sr-only">Today&apos;s journal sentence</span><textarea rows={2} maxLength={10000} value={entry.body} onChange={(event) => update({ body: event.target.value, mode: entry.id ? entry.mode : "quick" })} placeholder="What is on your mind?" /></label><div className="today-journal-signals"><CompactRating label="Quick mood" value={entry.moodRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ moodRating: value }); }} /><CompactRating label="Quick energy" value={entry.energyRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ energyRating: value }); }} /></div></div>
     <footer><SaveState status={status} /><button className="text-button" type="button" onClick={() => void openFull()}>Write more →</button></footer>
   </aside>;
 }
 
 export function JournalWorkspace({ reflection, cloudMode, onEntryChange }: { reflection: ReflectionSnapshot; cloudMode: boolean; onEntryChange?: (entry: ReflectionEntry) => void }) {
+  const { play } = useAppearance();
   const [view, setView] = useState<"today" | "past" | "patterns">("today");
   const initialEntry = useMemo(() => reflection.todayEntry ?? emptyEntry(reflection.today), [reflection.todayEntry, reflection.today]);
   const { entry, resetEntry, status, setStatus, update, flush } = useJournalAutosave(initialEntry, cloudMode, onEntryChange);
@@ -47,13 +50,13 @@ export function JournalWorkspace({ reflection, cloudMode, onEntryChange }: { ref
 
   return <section className="journal-workspace" aria-labelledby="journal-heading">
     <header className="journal-hero"><div><p className="section-kicker">DAILY JOURNAL &amp; REFLECTION</p><h2 id="journal-heading">Notice the day. Keep only what helps.</h2><p>Quick when attention is limited, guided when prompts help, and open when you want room to write.</p></div><div className="reflection-permission"><span>○</span><div><strong>Nothing to catch up on.</strong><p>Missed days stay blank. Begin again today.</p></div></div></header>
-    <nav className="journal-tabs" aria-label="Journal views">{[["today","Today"],["past","Past Entries"],["patterns","Patterns"]].map(([key,label]) => <button type="button" aria-current={view === key ? "page" : undefined} className={view === key ? "active" : ""} onClick={() => setView(key as typeof view)} key={key}>{label}</button>)}</nav>
+    <nav className="journal-tabs" aria-label="Journal views">{[["today","Today"],["past","Past Entries"],["patterns","Patterns"]].map(([key,label]) => <button type="button" aria-current={view === key ? "page" : undefined} className={view === key ? "active" : ""} onClick={() => { if (view !== key) play("tap"); setView(key as typeof view); }} key={key}>{label}</button>)}</nav>
     {reflection.historyLimitReached && <p className="journal-cap-notice" role="note">History is showing the newest 180 entries. Older entries remain safely stored and included in your account export.</p>}
 
     {view === "today" && <div className="journal-editor">
-      <div className="journal-mode" role="group" aria-label="Writing mode">{(["quick","guided","free"] as JournalMode[]).map((mode) => <button type="button" className={entry.mode === mode ? "selected" : ""} aria-pressed={entry.mode === mode} onClick={() => update({ mode })} key={mode}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
+      <div className="journal-mode" role="group" aria-label="Writing mode">{(["quick","guided","free"] as JournalMode[]).map((mode) => <button type="button" className={entry.mode === mode ? "selected" : ""} aria-pressed={entry.mode === mode} onClick={() => { play("tap"); update({ mode }); }} key={mode}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
       <div className="journal-editor-head"><div><h3>{formatDate(reflection.today)}</h3><p>{entry.mode === "quick" ? "One sentence and an optional signal." : entry.mode === "guided" ? "Use only the prompts that feel useful." : "A quiet page with no required structure."}</p></div><SaveState status={status} /></div>
-      {entry.mode !== "free" && <div className="journal-signals"><Rating label="Mood" value={entry.moodRating} onChange={(value) => update({ moodRating: value })} /><Rating label="Energy" value={entry.energyRating} onChange={(value) => update({ energyRating: value })} /></div>}
+      {entry.mode !== "free" && <div className="journal-signals"><Rating label="Mood" value={entry.moodRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ moodRating: value }); }} /><Rating label="Energy" value={entry.energyRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ energyRating: value }); }} /></div>}
       <label className="journal-main-field">{entry.mode === "free" ? "Write freely" : "What is on your mind?"}<textarea rows={entry.mode === "free" ? 14 : 5} maxLength={10000} value={entry.body} onChange={(event) => update({ body: event.target.value })} placeholder="Start wherever you are…" /></label>
       {entry.mode === "guided" && <div className="journal-prompt-grid">
         <Prompt label="What went well?" value={entry.win} onChange={(value) => update({ win: value })} />
@@ -71,7 +74,7 @@ export function JournalWorkspace({ reflection, cloudMode, onEntryChange }: { ref
       {pageCount > 1 && <div className="journal-pagination"><button type="button" disabled={page === 1} onClick={() => setPage((value) => value-1)}>Previous</button><span>Page {page} of {pageCount}</span><button type="button" disabled={page === pageCount} onClick={() => setPage((value) => value+1)}>Next</button></div>}
     </div>}
 
-    {view === "patterns" && <div className="journal-patterns"><div className="journal-range" role="group" aria-label="Pattern range">{[[30,"30 days"],[90,"90 days"],[0,"All loaded"]].map(([value,label]) => <button type="button" className={range === value ? "selected" : ""} onClick={() => setRange(value as typeof range)} key={value}>{label}</button>)}</div><div className="reflection-summary"><article><span>◷</span><div><strong>{patterns.reflectedDays}</strong><small>days noticed</small></div></article><article><span>☺</span><div><strong>{patterns.averageMood ?? "—"}</strong><small>average mood</small></div></article><article><span>↯</span><div><strong>{patterns.averageEnergy ?? "—"}</strong><small>average energy</small></div></article><article><span>✦</span><div><strong>{patterns.winsCaptured}</strong><small>wins captured</small></div></article></div><section className="journal-tag-patterns"><h3>Tags you used most</h3>{patterns.commonTags.length ? <div>{patterns.commonTags.map(({tag,count}) => <span key={tag}>{tag} <b>{count}</b></span>)}</div> : <p>Add optional tags to see simple counts here.</p>}</section><p className="journal-pattern-note">These are factual counts and averages from your entries—not diagnoses, predictions, or AI interpretations.</p></div>}
+    {view === "patterns" && <div className="journal-patterns"><div className="journal-range" role="group" aria-label="Pattern range">{[[30,"30 days"],[90,"90 days"],[0,"All loaded"]].map(([value,label]) => <button type="button" className={range === value ? "selected" : ""} onClick={() => { play("tap"); setRange(value as typeof range); }} key={value}>{label}</button>)}</div><div className="reflection-summary"><article><span>◷</span><div><strong>{patterns.reflectedDays}</strong><small>days noticed</small></div></article><article><span>☺</span><div><strong>{patterns.averageMood ?? "—"}</strong><small>average mood</small></div></article><article><span>↯</span><div><strong>{patterns.averageEnergy ?? "—"}</strong><small>average energy</small></div></article><article><span>✦</span><div><strong>{patterns.winsCaptured}</strong><small>wins captured</small></div></article></div><section className="journal-tag-patterns"><h3>Tags you used most</h3>{patterns.commonTags.length ? <div>{patterns.commonTags.map(({tag,count}) => <span key={tag}>{tag} <b>{count}</b></span>)}</div> : <p>Add optional tags to see simple counts here.</p>}</section><p className="journal-pattern-note">These are factual counts and averages from your entries—not diagnoses, predictions, or AI interpretations.</p></div>}
   </section>;
 }
 

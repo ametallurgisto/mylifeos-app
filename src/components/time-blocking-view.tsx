@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createTimeBlock, releaseTimeBlock, setTimeBlockStatus, updateTimeBlock } from "@/app/app/actions";
+import { useAppearance } from "@/components/appearance-provider";
 import { buildLocalDateTime, TIME_BLOCK_DURATIONS, timeBlockDurationMinutes, type SaveTimeBlockInput, type TimeBlock, type TimeBlockingSnapshot, type TimeBlockType } from "@/domain/time-blocking";
 import type { PrioritizedTask } from "@/domain/prioritization";
 
@@ -12,6 +13,7 @@ export function TimeBlockingView({ initial, tasks, cloudMode, onNotice, onStartF
   initial: TimeBlockingSnapshot; tasks: PrioritizedTask[]; cloudMode: boolean; onNotice: (message: string) => void; onStartFocus: (taskId: string) => void;
 }) {
   const router = useRouter();
+  const { play } = useAppearance();
   const [blocks, setBlocks] = useState(initial.blocks);
   const [day, setDay] = useState(initial.today);
   const [open, setOpen] = useState(false);
@@ -32,9 +34,10 @@ export function TimeBlockingView({ initial, tasks, cloudMode, onNotice, onStartF
   const firstDay = initial.days[0]?.date ?? initial.today;
   const lastDay = initial.days.at(-1)?.date ?? initial.today;
   const closeDialog = useCallback(() => {
+    play("modalClose");
     setOpen(false); setConflictInput(null);
     window.setTimeout(() => returnFocusRef.current?.focus(),0);
-  },[]);
+  },[play]);
 
   const visible = useMemo(() => blocks.filter((block) => block.status !== "released" && localDateKey(block.startsAt, initial.timezone) === day), [blocks, day, initial.timezone]);
   const plannedMinutes = visible.filter((block) => block.status === "planned" || block.status === "moved").reduce((sum, block) => sum + timeBlockDurationMinutes(block), 0);
@@ -56,6 +59,7 @@ export function TimeBlockingView({ initial, tasks, cloudMode, onNotice, onStartF
   },[closeDialog,open]);
 
   function begin(block?: TimeBlock) {
+    play("modalOpen");
     returnFocusRef.current=document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setEditing(block ?? null); setConflictInput(null); setOpen(true);
     if (block) {
@@ -84,6 +88,7 @@ export function TimeBlockingView({ initial, tasks, cloudMode, onNotice, onStartF
     setBusy(false); onNotice(result.message); setAnnouncement(result.message);
     if (result.conflict) { setConflictInput(input); return; }
     if (!result.ok || !result.block) return;
+    play("primary");
     setBlocks((current) => editing ? current.map((item) => item.id === result.block!.id ? result.block! : item) : [...current, result.block!].sort((a,b) => a.startsAt.localeCompare(b.startsAt)));
     closeDialog(); setEditing(null); if (cloudMode) router.refresh();
   }
@@ -94,16 +99,16 @@ export function TimeBlockingView({ initial, tasks, cloudMode, onNotice, onStartF
       ? action === "released" ? await releaseTimeBlock({ id: block.id, expectedVersion: block.version }) : await setTimeBlockStatus({ id: block.id, expectedVersion: block.version }, action)
       : { ok: true, message: action === "released" ? "Time released in this preview." : "Block updated in this preview.", block: { ...block, status: action, version: block.version + 1 } };
     setBusy(false); onNotice(result.message); setAnnouncement(result.message);
-    if (result.ok && result.block) { setBlocks((current) => current.map((item) => item.id === block.id ? result.block as TimeBlock : item)); if (cloudMode) router.refresh(); }
+    if (result.ok && result.block) { play(action === "completed" ? "complete" : action === "planned" ? "toggleOn" : "toggleOff"); setBlocks((current) => current.map((item) => item.id === block.id ? result.block as TimeBlock : item)); if (cloudMode) router.refresh(); }
   }
 
   return <section className="time-blocking-view" aria-labelledby="time-blocking-heading">
     <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
     <div className="time-blocking-hero"><div><p className="section-kicker">TIME BLOCKING</p><h2 id="time-blocking-heading">Give time a gentle shape.</h2><p>Protect attention without filling every minute. Open space is healthy capacity.</p></div><button className="primary-button compact" type="button" onClick={() => begin()}>＋ Protect time</button></div>
-    <div className="time-block-days" role="group" aria-label="Choose a day">{initial.days.map((item) => <button type="button" className={day === item.date ? "selected" : ""} aria-pressed={day === item.date} onClick={() => setDay(item.date)} key={item.date}><span>{item.label}</span><strong>{item.dayNumber}</strong>{item.isToday && <small>Today</small>}</button>)}</div>
+    <div className="time-block-days" role="group" aria-label="Choose a day">{initial.days.map((item) => <button type="button" className={day === item.date ? "selected" : ""} aria-pressed={day === item.date} onClick={() => { play("tap"); setDay(item.date); }} key={item.date}><span>{item.label}</span><strong>{item.dayNumber}</strong>{item.isToday && <small>Today</small>}</button>)}</div>
     <section className="panel time-block-capacity" aria-label="Day capacity"><div><strong>{plannedMinutes} min protected</strong><span>{Math.max(0, initial.capacityMinutes-plannedMinutes)} min left open</span></div><div className="mini-progress" aria-hidden="true"><span style={{ width: `${Math.min(100,(plannedMinutes/initial.capacityMinutes)*100)}%` }} /></div><p>{plannedMinutes > initial.capacityMinutes ? "This day is carrying more than your preferred capacity. Nothing is wrong—consider releasing one block." : "Enough structure to guide you, with room for transitions and interruptions."}</p></section>
     <section className="panel time-block-agenda" aria-labelledby="agenda-heading"><div className="focus-section-heading"><div><p className="section-kicker">DAY AGENDA</p><h3 id="agenda-heading">Protected time</h3></div><span>{visible.length} {visible.length === 1 ? "block" : "blocks"}</span></div>
-      {visible.length ? <ol>{visible.map((block) => <li className={`time-block-card ${block.blockType} ${block.status}`} key={block.id}><time>{localParts(block.startsAt,initial.timezone).time}</time><div><span className="time-block-kind">{block.blockType} · {timeBlockDurationMinutes(block)} min</span><strong>{block.title}</strong>{block.description && <p>{block.description}</p>}<small>{block.status === "completed" ? "Completed block · linked task unchanged" : block.status === "skipped" ? "Skipped without judgment" : "Planned"}</small><div className="time-block-actions">{block.taskId && (block.status === "planned" || block.status === "moved") && <button type="button" onClick={() => onStartFocus(block.taskId!)}>Start focus</button>}<button type="button" onClick={() => begin(block)}>Move or edit</button>{block.status === "completed" || block.status === "skipped" ? <button type="button" disabled={busy} onClick={() => void mutate(block,"planned")}>Return to plan</button> : <><button type="button" disabled={busy} onClick={() => void mutate(block,"completed")}>Done</button><button type="button" disabled={busy} onClick={() => void mutate(block,"skipped")}>Skip</button></>}<button type="button" disabled={busy} onClick={() => void mutate(block,"released")}>Release time</button></div></div></li>)}</ol> : <div className="time-block-empty"><span aria-hidden="true">◌</span><h3>No blocks here yet.</h3><p>Leaving the day open is allowed. Protect only what would make the day easier to enter.</p><button className="secondary-button" type="button" onClick={() => begin()}>Protect one block</button></div>}
+      {visible.length ? <ol>{visible.map((block) => <li className={`time-block-card ${block.blockType} ${block.status}`} key={block.id}><time>{localParts(block.startsAt,initial.timezone).time}</time><div><span className="time-block-kind">{block.blockType} · {timeBlockDurationMinutes(block)} min</span><strong>{block.title}</strong>{block.description && <p>{block.description}</p>}<small>{block.status === "completed" ? "Completed block · linked task unchanged" : block.status === "skipped" ? "Skipped without judgment" : "Planned"}</small><div className="time-block-actions">{block.taskId && (block.status === "planned" || block.status === "moved") && <button type="button" onClick={() => { play("focusStart"); onStartFocus(block.taskId!); }}>Start focus</button>}<button type="button" onClick={() => begin(block)}>Move or edit</button>{block.status === "completed" || block.status === "skipped" ? <button type="button" disabled={busy} onClick={() => void mutate(block,"planned")}>Return to plan</button> : <><button type="button" disabled={busy} onClick={() => void mutate(block,"completed")}>Done</button><button type="button" disabled={busy} onClick={() => void mutate(block,"skipped")}>Skip</button></>}<button type="button" disabled={busy} onClick={() => void mutate(block,"released")}>Release time</button></div></div></li>)}</ol> : <div className="time-block-empty"><span aria-hidden="true">◌</span><h3>No blocks here yet.</h3><p>Leaving the day open is allowed. Protect only what would make the day easier to enter.</p><button className="secondary-button" type="button" onClick={() => begin()}>Protect one block</button></div>}
     </section>
     {open && <div className="modal-layer" role="presentation" onMouseDown={(event) => event.currentTarget === event.target && closeDialog()}><form ref={modalRef} className="task-modal time-block-modal" role="dialog" aria-modal="true" aria-labelledby="time-block-form-heading" onSubmit={(event) => void submit(event)}><div className="modal-heading"><div><p className="section-kicker">{editing ? "ADJUST THE PLAN" : "PROTECT TIME"}</p><h2 id="time-block-form-heading">{editing ? "Move or edit this block" : "Add one calm container"}</h2></div><button className="modal-close" type="button" onClick={closeDialog} aria-label="Close">×</button></div>
       <label>Linked task <span>Optional</span><select ref={initialFocusRef} value={taskId} onChange={(event) => chooseTask(event.target.value)}><option value="">Standalone block</option>{tasks.map((task) => <option value={task.id} key={task.id}>{task.title}</option>)}</select></label>

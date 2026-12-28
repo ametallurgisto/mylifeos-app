@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "A calm, attention-friendly personal operating system.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f5f2ea",
-    theme_color: "#f5f2ea",
+    background_color: "#070b14",
+    theme_color: "#070b14",
   };
 }

@@ -3,6 +3,7 @@
 import { useEffect,useMemo,useRef,useState,type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { moveGtdTask,processInboxGtd } from "@/app/app/actions";
+import { useAppearance } from "@/components/appearance-provider";
 import type { GtdContext,GtdSnapshot,ProcessInboxGtdInput } from "@/domain/gtd";
 
 type Tab="process"|"next"|"waiting"|"someday"|"projects"|"reference";
@@ -15,7 +16,7 @@ const destinations:Array<[Destination,string,string]>=[
 ];
 
 export function GtdWorkspace({initial,cloudMode,onNotice,onInboxProcessed}:{initial:GtdSnapshot;cloudMode:boolean;onNotice:(message:string)=>void;onInboxProcessed:(id:string)=>void}){
-  const router=useRouter(); const [tab,setTab]=useState<Tab>("process"); const [snapshot,setSnapshot]=useState(initial); const [queue,setQueue]=useState(initial.inbox); const current=queue[0];
+  const router=useRouter(); const {play}=useAppearance(); const [tab,setTab]=useState<Tab>("process"); const [snapshot,setSnapshot]=useState(initial); const [queue,setQueue]=useState(initial.inbox); const current=queue[0];
   const [destination,setDestination]=useState<Destination|null>(null); const [title,setTitle]=useState(initial.inbox[0]?.body.slice(0,180)??""); const [nextAction,setNextAction]=useState("");
   const [context,setContext]=useState<GtdContext|null>(null); const [estimate,setEstimate]=useState(25); const [energy,setEnergy]=useState<"Low"|"Medium"|"High">("Medium");
   const [projectId,setProjectId]=useState<string|null>(null); const [projectTitle,setProjectTitle]=useState(""); const [outcome,setOutcome]=useState("");
@@ -27,6 +28,7 @@ export function GtdWorkspace({initial,cloudMode,onNotice,onInboxProcessed}:{init
   async function submit(event:FormEvent){event.preventDefault();if(!current||!destination)return;setSaving(true);setMessage("");
     const result=cloudMode?await processInboxGtd({inboxId:current.id,expectedVersion:current.version,destination,title,nextAction,context,estimateMinutes:destination==="reference"?null:estimate,energy:destination==="reference"?null:energy,projectId,projectTitle,desiredOutcome:outcome,delegatedTo,followUpOn:followUp||null,reviewOn:reviewOn||null,referenceBody}):{ok:true,message:destination==="release"?"Released. You do not need to carry it.":destination==="two_minute"?"Done and cleared in under two minutes.":"Clarified and placed where it belongs."};
     setSaving(false);setMessage(result.message);onNotice(result.message);if(result.ok){
+      play(destination==="release"?"toggleOff":destination==="two_minute"?"complete":"capture");
       if(!cloudMode&&destination!=="release"&&destination!=="two_minute"){
         const stamp=Date.now();const id=`demo-gtd-${stamp}`;const newProjectId=destination==="project"&&!projectId?`demo-project-${stamp}`:projectId;
         if(destination==="reference")setSnapshot((value)=>({...value,reference:[{id,title,body:referenceBody||current.body,updatedAt:"Today"},...value.reference]}));
@@ -35,14 +37,14 @@ export function GtdWorkspace({initial,cloudMode,onNotice,onInboxProcessed}:{init
       onInboxProcessed(current.id);prepare(queue[1]);setQueue((items)=>items.slice(1));if(cloudMode)router.refresh();
     }
   }
-  async function makeNextAction(task:GtdSnapshot["waitingFor"][number]){const draft=(promotionDrafts[task.id]??"").trim();if(!draft)return;setMovingId(task.id);const result=cloudMode?await moveGtdTask({taskId:task.id,expectedVersion:task.version,list:"next_action",context:task.context,delegatedTo:"",followUpOn:null,reviewOn:null,nextAction:draft}):{ok:true,message:"Moved. Your lists are up to date."};setMovingId(null);setMessage(result.message);onNotice(result.message);if(result.ok){setSnapshot((value)=>({...value,nextActions:[{...task,list:"next_action",nextAction:draft,delegatedTo:"",followUpOn:null,reviewOn:null,version:task.version+1},...value.nextActions],waitingFor:value.waitingFor.filter((item)=>item.id!==task.id),someday:value.someday.filter((item)=>item.id!==task.id)}));setPromotionDrafts((value)=>({...value,[task.id]:""}));if(cloudMode)router.refresh();}}
+  async function makeNextAction(task:GtdSnapshot["waitingFor"][number]){const draft=(promotionDrafts[task.id]??"").trim();if(!draft)return;setMovingId(task.id);const result=cloudMode?await moveGtdTask({taskId:task.id,expectedVersion:task.version,list:"next_action",context:task.context,delegatedTo:"",followUpOn:null,reviewOn:null,nextAction:draft}):{ok:true,message:"Moved. Your lists are up to date."};setMovingId(null);setMessage(result.message);onNotice(result.message);if(result.ok){play("primary");setSnapshot((value)=>({...value,nextActions:[{...task,list:"next_action",nextAction:draft,delegatedTo:"",followUpOn:null,reviewOn:null,version:task.version+1},...value.nextActions],waitingFor:value.waitingFor.filter((item)=>item.id!==task.id),someday:value.someday.filter((item)=>item.id!==task.id)}));setPromotionDrafts((value)=>({...value,[task.id]:""}));if(cloudMode)router.refresh();}}
   const list=useMemo(()=>tab==="next"?snapshot.nextActions:tab==="waiting"?snapshot.waitingFor:tab==="someday"?snapshot.someday:[],[tab,snapshot]);
   return <section className="gtd-view" aria-labelledby="gtd-heading">
     <header className="gtd-hero"><div><p className="section-kicker">GETTING THINGS DONE</p><h2 id="gtd-heading">One decision at a time.</h2><p>Clarify what each thought means, then put it somewhere you can trust.</p></div><span>{queue.length} to clarify</span></header>
-    <nav className="gtd-tabs" aria-label="GTD views">{tabs.map(([key,label])=><button key={key} aria-current={tab===key?"page":undefined} className={tab===key?"active":""} onClick={()=>setTab(key)}>{label}</button>)}</nav>
+    <nav className="gtd-tabs" aria-label="GTD views">{tabs.map(([key,label])=><button key={key} aria-current={tab===key?"page":undefined} className={tab===key?"active":""} onClick={()=>{if(tab!==key)play("tap");setTab(key);}}>{label}</button>)}</nav>
     <div aria-live="polite" className="sr-only">{message}</div>
     {tab==="process"&&(current?<form className="gtd-process panel" onSubmit={submit}><p className="section-kicker">CURRENT CAPTURE</p><h3 ref={headingRef} tabIndex={-1}>{current.body}</h3><p className="gtd-progress">Showing 1 of {queue.length}. Finishing this decision reveals the next one.</p>
-      <fieldset className="gtd-destinations"><legend>What is it?</legend>{destinations.map(([key,label,copy])=><label className={destination===key?"selected":""} key={key}><input type="radio" name="destination" checked={destination===key} onChange={()=>setDestination(key)}/><strong>{label}</strong><small>{copy}</small></label>)}</fieldset>
+      <fieldset className="gtd-destinations"><legend>What is it?</legend>{destinations.map(([key,label,copy])=><label className={destination===key?"selected":""} key={key}><input type="radio" name="destination" checked={destination===key} onChange={()=>{play("toggleOn");setDestination(key);}}/><strong>{label}</strong><small>{copy}</small></label>)}</fieldset>
       {needsForm&&<div className="gtd-clarify-fields"><label>Clear title<input value={title} onChange={(e)=>setTitle(e.target.value)} required maxLength={180}/></label>
         {!(["waiting_for","someday","reference"] as Destination[]).includes(destination)&&<label>Smallest next action<input value={nextAction} onChange={(e)=>setNextAction(e.target.value)} required={destination==="next_action"||destination==="project"} maxLength={500} placeholder="Open the file and write one sentence"/></label>}
         {destination==="project"&&<><label>Project<select value={projectId??"new"} onChange={(e)=>setProjectId(e.target.value==="new"?null:e.target.value)}><option value="new">Create a new project</option>{snapshot.projects.map((project)=><option value={project.id} key={project.id}>{project.title}</option>)}</select></label>{!projectId&&<><label>Project title<input value={projectTitle} onChange={(e)=>setProjectTitle(e.target.value)} required maxLength={180}/></label><label>What will done look like?<input value={outcome} onChange={(e)=>setOutcome(e.target.value)} maxLength={500}/></label></>}</>}

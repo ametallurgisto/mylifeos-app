@@ -5,7 +5,7 @@ export const demoPlannerSnapshot: PlannerSnapshot = {
   userName: "Ahmed",
   guidedMode: true,
   reducedMotion: false,
-  dateLabel: "Friday · 3 October",
+  dateLabel: "Saturday · 3 October",
   inboxCount: 2,
   dueTodayCount: 2,
   overdueCount: 1,

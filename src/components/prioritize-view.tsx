@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { saveTaskDecision } from "@/app/app/actions";
+import { useAppearance } from "@/components/appearance-provider";
 import {
   buildPrioritizationSnapshot,
   selectEisenhowerBoardTasks,
@@ -30,6 +31,7 @@ const EFFORT_GROUPS: Array<{ key: Exclude<EffortImpactBucket, "needs_clarity">; 
 ];
 
 export function PrioritizeView({ initial, cloudMode, onNotice, onStartFocus }: { initial: PrioritizationSnapshot; cloudMode: boolean; onNotice: (message: string) => void; onStartFocus: (taskId: string) => void }) {
+  const { play } = useAppearance();
   const [tasks, setTasks] = useState(initial.tasks);
   const pendingRef = useRef(new Set<string>());
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
@@ -48,12 +50,14 @@ export function PrioritizeView({ initial, cloudMode, onNotice, onStartFocus }: {
     setTasks((items) => items.map((item) => item.id === taskId ? { ...item, ...decision } : item));
     try {
       if (!cloudMode) {
+        play("primary");
         onNotice("Decision cues updated in this preview. Cloud data was not changed.");
         return;
       }
       const result = await saveTaskDecision(input);
       onNotice(result.message);
-      if (!result.ok) setTasks((items) => items.map((item) => item.id === taskId ? previousTask : item));
+      if (result.ok) play("primary");
+      else setTasks((items) => items.map((item) => item.id === taskId ? previousTask : item));
     } catch {
       setTasks((items) => items.map((item) => item.id === taskId ? previousTask : item));
       onNotice("The connection paused before this decision was saved. Your other choices are still safe.");
@@ -73,7 +77,7 @@ export function PrioritizeView({ initial, cloudMode, onNotice, onStartFocus }: {
 
     <section className="panel recommend-panel" aria-labelledby="recommended-heading">
       <div className="prioritize-section-heading"><div><p className="section-kicker">A CALM STARTING POINT</p><h3 id="recommended-heading">Recommended next</h3></div><span>Up to three</span></div>
-      {snapshot.recommended.length ? <div className="recommend-grid">{snapshot.recommended.map((task, index) => <article className="recommend-card" key={task.id}><span className="recommend-rank">{index + 1}</span><div><h4>{task.title}</h4><p>{task.reason}</p><small>{task.nextAction || "Add a visible next action when you are ready."}</small><button className="text-button" type="button" onClick={() => onStartFocus(task.id)}>Start focus on this task</button></div></article>)}</div> : <p className="empty-state">Add a few decision cues below and recommendations will appear here.</p>}
+      {snapshot.recommended.length ? <div className="recommend-grid">{snapshot.recommended.map((task, index) => <article className="recommend-card" key={task.id}><span className="recommend-rank">{index + 1}</span><div><h4>{task.title}</h4><p>{task.reason}</p><small>{task.nextAction || "Add a visible next action when you are ready."}</small><button className="text-button" type="button" onClick={() => { play("focusStart"); onStartFocus(task.id); }}>Start focus on this task</button></div></article>)}</div> : <p className="empty-state">Add a few decision cues below and recommendations will appear here.</p>}
     </section>
 
     {snapshot.needsClarity.length > 0 && <section className="panel clarity-panel" aria-labelledby="clarity-heading">

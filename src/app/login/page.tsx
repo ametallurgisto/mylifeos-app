@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AmbientBackdrop } from "@/components/motion-primitives";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { isPublicRegistrationEnabled } from "@/lib/registration";
 import { getTurnstileSiteKey, isCaptchaRequired } from "@/lib/captcha";
@@ -7,6 +8,7 @@ import { AuthForm } from "./auth-form";
 export default function LoginPage() {
   return (
     <main className="auth-page">
+      <AmbientBackdrop />
       <section className="auth-story" aria-labelledby="auth-story-heading">
         <p className="section-kicker light">A GENTLER DAILY SYSTEM</p>
         <h2 id="auth-story-heading">One place to catch the scattered pieces.</h2>

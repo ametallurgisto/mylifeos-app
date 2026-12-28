@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import { useAppearance } from "@/components/appearance-provider";
+import { LifeOsIcon } from "@/components/icons";
 import type { PlannerSnapshot } from "@/domain/planner";
 import type { SearchDestination } from "@/domain/search";
 
@@ -22,24 +24,29 @@ type NotificationCenterProps = {
 };
 
 export function NotificationCenter({ notifications, open, onClose, onNavigate }: NotificationCenterProps) {
+  const { play } = useAppearance();
   useEffect(() => {
     if (!open) return;
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        play("modalClose");
+        onClose();
+      }
     }
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose, open]);
+  }, [onClose, open, play]);
 
   if (!open) return null;
 
   function choose(notification: PlannerNotification) {
+    play("tap");
     onNavigate(notification.view);
     onClose();
   }
 
   return (
-    <div className="modal-layer notification-layer" role="presentation" onMouseDown={(event) => event.currentTarget === event.target && onClose()}>
+    <div className="modal-layer notification-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) { play("modalClose"); onClose(); } }}>
       <section className="notification-panel" role="dialog" aria-modal="true" aria-labelledby="notification-heading">
         <header className="notification-head">
           <div>
@@ -47,7 +54,7 @@ export function NotificationCenter({ notifications, open, onClose, onNavigate }:
             <h2 id="notification-heading">What deserves a glance?</h2>
             <p>Only actionable signals—no manufactured urgency.</p>
           </div>
-          <button className="modal-close" type="button" onClick={onClose} aria-label="Close notifications">×</button>
+          <button className="modal-close" type="button" onClick={() => { play("modalClose"); onClose(); }} aria-label="Close notifications"><LifeOsIcon name="close" size={18} /></button>
         </header>
 
         {notifications.length ? (
