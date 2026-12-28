@@ -3,15 +3,18 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { EnergyLevel, HealthMetric, HealthMetricValueType, HealthSnapshot, InboxItem, LearningItem, LearningItemType, LearningSnapshot, LearningStatus, LifestyleSnapshot, MoneyDirection, MoneySnapshot, OutcomeProject, OutcomesSnapshot, PlannerSnapshot, Priority, ReflectionEntry, ReviewSnapshot, RoutineOutcome, RoutinesSnapshot, ShoppingItem, WatchItem, WatchMediaType, WatchStatus, WeekSnapshot, WeekTask } from "@/domain/planner";
-import { buildAttentionItems, summarizeAttention, type AttentionItem, type TriageAction } from "@/domain/attention";
+import { buildAttentionItems, getTomorrowDate, summarizeAttention, type AttentionItem, type TriageAction } from "@/domain/attention";
+import { buildEnergyAdaptation, buildLivingSignals, buildShutdownSummary, type DayEnergyMode } from "@/domain/daily-intelligence";
+import { parseSmartCapture } from "@/domain/smart-capture";
 import { LIFE_HUB_TABS, PRIMARY_ANCHORS, REFLECT_SUBTABS, getAnchorForView, getSubtabsForAnchor, isLifeHubView, isPlanSubView, isReflectSubView, resolveAnchorTargetView, type AppView, type LifeHubView, type PlanSubView, type PrimaryAnchor, type ReflectSubView } from "@/domain/navigation";
-import { captureInboxItem, completeWeeklyReview, createHealthMetric, createLearningItem, createMoneyBudget, createMoneySubscription, createMoneyTransaction, createOutcome, createRecipe, createRoutine, createShoppingItem, createWatchItem, dismissInboxItem, logHealthMetric, logWorkout, rescheduleWeekTask, saveLearningNote, saveLearningProgress, saveMilestoneCompletion, savePriorityCompletion, saveRoutineLog, saveTodayTask, setShoppingPurchased, updateWatchStatus } from "@/app/app/actions";
+import { captureInboxItem, completeWeeklyReview, createHealthMetric, createLearningItem, createMoneyBudget, createMoneySubscription, createMoneyTransaction, createOutcome, createRecipe, createRoutine, createShoppingItem, createWatchItem, dismissInboxItem, logHealthMetric, logWorkout, rescheduleWeekTask, saveDailyReflection, saveLearningNote, saveLearningProgress, saveMilestoneCompletion, savePriorityCompletion, saveRoutineLog, saveTodayTask, setShoppingPurchased, updateWatchStatus } from "@/app/app/actions";
 import { createClient } from "@/lib/supabase/client";
 import { AppearanceControls, useAppearance } from "@/components/appearance-provider";
 import { BrandMark, LifeOsIcon } from "@/components/icons";
 import { AmbientBackdrop, AnimatedCheckmark, CapacityRingSvg, CelebrationBurst, GlassSpotlightCard, ViewTransition } from "@/components/motion-primitives";
-import { GlobalSearch } from "@/components/global-search";
+import { GlobalSearch, type QuickCommandId } from "@/components/global-search";
 import { NotificationCenter } from "@/components/notification-center";
+import { ShutdownRitualModal, StartFreshModal } from "@/components/ritual-modals";
 import { PrioritizeView } from "@/components/prioritize-view";
 import { FocusSessionView } from "@/components/focus-session-view";
 import { TimeBlockingView } from "@/components/time-blocking-view";
@@ -55,7 +58,11 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     ...gtdInitial.reference.map((item)=>`${item.id}:${item.updatedAt}`),
     JSON.stringify(gtdInitial.counts),
   ].join("|"):"demo-gtd",[cloudMode,gtdInitial]);
-  const [showLowEnergy, setShowLowEnergy] = useState(false);
+  const [selectedEnergyMode, setSelectedEnergyMode] = useState<DayEnergyMode | null>(null);
+  const [captureOverride, setCaptureOverride] = useState<"auto" | "inbox" | "task">("auto");
+  const [freshStartOpen, setFreshStartOpen] = useState(false);
+  const [shutdownOpen, setShutdownOpen] = useState(false);
+  const [ritualBusy, setRitualBusy] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
@@ -141,11 +148,26 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const [journalTodayOverride, setJournalTodayOverride] = useState<ReflectionEntry | null>(null);
   const journalSnapshot = useMemo(() => ({ ...initialSnapshot.reflection, todayEntry: journalTodayOverride ?? initialSnapshot.reflection.todayEntry }), [initialSnapshot.reflection, journalTodayOverride]);
 
-  const visiblePriorities = useMemo(
-    () => (showLowEnergy ? priorities.filter((item) => item.energy === "Low") : priorities),
-    [priorities, showLowEnergy],
-  );
   const searchSnapshot = useMemo(() => ({ ...initialSnapshot, priorities, inboxItems, week }), [initialSnapshot, inboxItems, priorities, week]);
+  const tomorrowDate = useMemo(() => getTomorrowDate(searchSnapshot), [searchSnapshot]);
+  const energyAdaptation = useMemo(
+    () => buildEnergyAdaptation(searchSnapshot, priorities, selectedEnergyMode),
+    [priorities, searchSnapshot, selectedEnergyMode],
+  );
+  const livingSignals = useMemo(
+    () => buildLivingSignals(searchSnapshot, routineOverrides),
+    [routineOverrides, searchSnapshot],
+  );
+  const shutdownSummary = useMemo(
+    () => buildShutdownSummary(searchSnapshot, priorities, routineOverrides),
+    [priorities, routineOverrides, searchSnapshot],
+  );
+  const parsedCapture = useMemo(
+    () => parseSmartCapture(captureText, initialSnapshot.reflection.today, initialSnapshot.money.currency),
+    [captureText, initialSnapshot.money.currency, initialSnapshot.reflection.today],
+  );
+  const effectiveCaptureKind = captureOverride === "auto" ? parsedCapture.kind : captureOverride;
+  const visiblePriorities = energyAdaptation.orderedPriorities;
   const snoozedSet = useMemo(() => new Set(snoozedAttentionIds), [snoozedAttentionIds]);
   const attentionItems = useMemo(
     () => buildAttentionItems(searchSnapshot, { snoozedIds: snoozedSet, milestoneOverrides, routineOverrides }),
@@ -164,7 +186,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     () => attentionItems.some((item) => item.anchor === "life" && item.urgency === "now"),
     [attentionItems],
   );
-  const nextPriority = priorities.find((item) => !item.completed);
+  const nextPriority = energyAdaptation.recommendedTask;
   const completed = priorities.filter((item) => item.completed).length;
   const blockedTaskIds = new Set(initialSnapshot.timeBlockedTaskIds);
   const priorityMinutes = priorities.filter((item) => !item.completed && !blockedTaskIds.has(item.id)).reduce((sum, item) => sum + item.estimateMinutes, 0);
@@ -185,6 +207,23 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, [mobileMoreOpen, play]);
+
+  useEffect(() => {
+    function handleQuickCaptureKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "n") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.matches("input, textarea, select, [contenteditable='true']")) return;
+      const modalOpen = captureOpen || searchOpen || notificationOpen || taskOpen || freshStartOpen || shutdownOpen || mobileMoreOpen || outcomeOpen || routineOpen || learningOpen || moneyOpen || healthOpen || lifestyleOpen || Boolean(noteItem);
+      if (modalOpen) return;
+      event.preventDefault();
+      setCaptureOverride("auto");
+      play("modalOpen");
+      setCaptureOpen(true);
+    }
+    window.addEventListener("keydown", handleQuickCaptureKey);
+    return () => window.removeEventListener("keydown", handleQuickCaptureKey);
+  }, [captureOpen, freshStartOpen, healthOpen, learningOpen, lifestyleOpen, mobileMoreOpen, moneyOpen, noteItem, notificationOpen, outcomeOpen, play, routineOpen, searchOpen, shutdownOpen, taskOpen]);
 
   function navigateTo(view: AppView) {
     if (isPlanSubView(view)) {
@@ -332,10 +371,188 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     }
   }
 
-  function restartFromNow() {
-    play("toggleOn");
-    setShowLowEnergy(true);
-    setNotice("Fresh start activated. Only low-energy options are visible.");
+  function openFreshStart() {
+    play("modalOpen");
+    setMobileMoreOpen(false);
+    setFreshStartOpen(true);
+  }
+
+  function openShutdown() {
+    play("modalOpen");
+    setMobileMoreOpen(false);
+    setShutdownOpen(true);
+  }
+
+  function closeCaptureModal() {
+    setCaptureOpen(false);
+    setCaptureOverride("auto");
+  }
+
+  function handleQuickCommand(commandId: QuickCommandId) {
+    if (commandId === "capture") {
+      setCaptureOverride("auto");
+      play("modalOpen");
+      setCaptureOpen(true);
+      return;
+    }
+    if (commandId === "focus") {
+      navigateTo("focus");
+      return;
+    }
+    if (commandId === "shutdown") {
+      openShutdown();
+      return;
+    }
+    if (commandId === "fresh-start") {
+      openFreshStart();
+      return;
+    }
+    if (commandId === "triage") {
+      play("modalOpen");
+      setNotificationOpen(true);
+      return;
+    }
+    selectAnchor(commandId);
+  }
+
+  async function parkFocusThought(text: string): Promise<boolean> {
+    if (cloudMode) {
+      const result = await captureInboxItem(text);
+      setNotice(result.message);
+      if (!result.ok) return false;
+      if (result.item) setInboxItems((items) => [result.item as InboxItem, ...items]);
+      return true;
+    }
+    setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", version: 1 }, ...items]);
+    setNotice("Parked safely in Inbox without breaking focus.");
+    return true;
+  }
+
+  async function handleApplyFreshStart(moveIds: string[], remainingMinutes: number) {
+    if (ritualBusy) return;
+    setRitualBusy(true);
+    const targetDate = tomorrowDate;
+    const keptCount = Math.max(0, priorities.filter((item) => !item.completed && !moveIds.includes(item.id)).length);
+    try {
+      if (moveIds.length > 0 && targetDate) {
+        const toMove = priorities.filter((item) => moveIds.includes(item.id));
+        let failedCount = 0;
+        for (const item of toMove) {
+          if (cloudMode) {
+            const result = await rescheduleWeekTask({ id: item.id, scheduledFor: targetDate });
+            if (!result.ok) {
+              failedCount += 1;
+              continue;
+            }
+          }
+          setPriorities((current) => current.filter((entry) => entry.id !== item.id));
+          setWeek((current) => moveWeekTask(current, item.id, targetDate));
+        }
+        if (failedCount > 0) {
+          setNotice(`${failedCount} ${failedCount === 1 ? "task" : "tasks"} could not move. Please review Week.`);
+        } else {
+          setNotice(`Fresh start ready — ${keptCount} focused for the next ${remainingMinutes} min.`);
+        }
+      } else {
+        setNotice(`Fresh start ready — Gentle mode set for the next ${remainingMinutes} min.`);
+      }
+      setSelectedEnergyMode("low");
+      play("toggleOn");
+      setFreshStartOpen(false);
+    } finally {
+      setRitualBusy(false);
+    }
+  }
+
+  async function handleShutdownTaskAction(priority: Priority, action: "done" | "tomorrow" | "backlog") {
+    if (ritualBusy) return;
+    setRitualBusy(true);
+    try {
+      if (action === "done") {
+        await togglePriority(priority);
+        return;
+      }
+      const targetDate = action === "tomorrow" ? tomorrowDate : null;
+      const weekTask = [...week.days.flatMap((day) => day.tasks), ...week.backlog].find((entry) => entry.id === priority.id)
+        ?? { ...priority, scheduledFor: week.days.find((day) => day.isToday)?.date ?? null };
+      play("tap");
+      await rescheduleTask(weekTask, targetDate);
+    } finally {
+      setRitualBusy(false);
+    }
+  }
+
+  async function handleCompleteShutdown(payload: {
+    win: string;
+    tomorrow: string;
+    moodRating: number | null;
+    energyRating: number | null;
+  }): Promise<boolean> {
+    if (ritualBusy) return false;
+    const existing = journalSnapshot.todayEntry;
+    const today = initialSnapshot.reflection.today;
+    const nextInput = {
+      date: today,
+      body: existing?.body ?? "",
+      moodRating: payload.moodRating,
+      energyRating: payload.energyRating,
+      win: payload.win,
+      challenge: existing?.challenge ?? "",
+      lesson: existing?.lesson ?? "",
+      tomorrow: payload.tomorrow,
+      gratitude: existing?.gratitude ?? "",
+      tags: existing?.tags ?? [],
+      mode: existing?.mode ?? ("quick" as const),
+      expectedVersion: existing?.version ?? 0,
+    };
+    setRitualBusy(true);
+    try {
+      if (cloudMode) {
+        const result = await saveDailyReflection(nextInput);
+        if (!result.ok || !result.saved) {
+          setNotice(result.message);
+          return false;
+        }
+        setJournalTodayOverride({
+          id: result.saved.id,
+          date: today,
+          body: nextInput.body,
+          moodRating: nextInput.moodRating,
+          energyRating: nextInput.energyRating,
+          win: nextInput.win,
+          challenge: nextInput.challenge,
+          lesson: nextInput.lesson,
+          tomorrow: nextInput.tomorrow,
+          gratitude: nextInput.gratitude,
+          tags: nextInput.tags,
+          mode: nextInput.mode,
+          version: result.saved.version,
+          updatedAt: result.saved.updatedAt,
+        });
+      } else {
+        setJournalTodayOverride({
+          id: existing?.id ?? `preview-reflection-${today}`,
+          date: today,
+          body: nextInput.body,
+          moodRating: nextInput.moodRating,
+          energyRating: nextInput.energyRating,
+          win: nextInput.win,
+          challenge: nextInput.challenge,
+          lesson: nextInput.lesson,
+          tomorrow: nextInput.tomorrow,
+          gratitude: nextInput.gratitude,
+          tags: nextInput.tags,
+          mode: nextInput.mode,
+          version: (existing?.version ?? 0) + 1,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      play("focusComplete");
+      setNotice("Day closed gently. Rest easy.");
+      return true;
+    } finally {
+      setRitualBusy(false);
+    }
   }
 
   async function handleSignOut() {
@@ -356,23 +573,137 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
 
   async function submitCapture(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!captureText.trim()) return;
     const text = captureText.trim();
+    if (!text || saving) return;
+    const today = initialSnapshot.reflection.today;
+    const parsed = parseSmartCapture(text, today, initialSnapshot.money.currency);
+    const kind = captureOverride === "auto" ? parsed.kind : captureOverride;
     setSaving(true);
-    if (cloudMode) {
-      const result = await captureInboxItem(text);
+    try {
+      if (kind === "shopping") {
+        if (cloudMode) {
+          const result = await createShoppingItem({ name: parsed.cleanTitle, quantity: parsed.quantity, category: "Groceries" });
+          setNotice(result.message);
+          if (!result.ok) return;
+          router.refresh();
+        } else {
+          setNotice(`Added "${parsed.cleanTitle}"${parsed.quantity ? ` (${parsed.quantity})` : ""} to Shopping in this preview.`);
+        }
+        setCaptureText("");
+        closeCaptureModal();
+        play("capture");
+        return;
+      }
+      if ((kind === "expense" || kind === "income") && parsed.amount !== null) {
+        if (cloudMode) {
+          const result = await createMoneyTransaction({
+            date: today,
+            direction: kind,
+            amount: parsed.amount,
+            currency: parsed.currency,
+            category: kind === "income" ? "Income" : "General",
+            merchant: parsed.cleanTitle,
+            note: "",
+            budgetId: null,
+          });
+          setNotice(result.message);
+          if (!result.ok) return;
+          router.refresh();
+        } else {
+          setNotice(`Recorded ${kind === "income" ? "+" : "−"}${parsed.amount} ${parsed.currency} (${parsed.cleanTitle}) in this preview.`);
+        }
+        setCaptureText("");
+        closeCaptureModal();
+        play("capture");
+        return;
+      }
+      if (kind === "learning") {
+        if (cloudMode) {
+          const result = await createLearningItem({
+            title: parsed.cleanTitle,
+            itemType: parsed.url ? "article" : "book",
+            creator: "",
+            url: parsed.url,
+            progressTotal: null,
+          });
+          setNotice(result.message);
+          if (!result.ok) return;
+          router.refresh();
+        } else {
+          setNotice(`Saved "${parsed.cleanTitle}" to Learning in this preview.`);
+        }
+        setCaptureText("");
+        closeCaptureModal();
+        play("capture");
+        return;
+      }
+      if (kind === "task") {
+        const scheduledTarget = parsed.targetDate && parsed.targetDate !== today ? parsed.targetDate : null;
+        if (cloudMode) {
+          const result = await saveTodayTask({
+            title: parsed.cleanTitle,
+            nextAction: "Start the first visible step",
+            estimateMinutes: parsed.estimateMinutes,
+            energy: parsed.energy,
+          });
+          setNotice(result.message);
+          if (!result.ok || !result.task) return;
+          const created = result.task as Priority;
+          if (scheduledTarget) {
+            const moved = await rescheduleWeekTask({ id: created.id, scheduledFor: scheduledTarget });
+            if (moved.ok) {
+              setWeek((current) => addTaskToWeek(current, { ...created, scheduledFor: scheduledTarget }));
+              setNotice(`Scheduled "${created.title}" for ${parsed.targetDateLabel ?? scheduledTarget}.`);
+            } else {
+              setPriorities((items) => [...items, created]);
+              const loadedToday = week.days.find((day) => day.isToday)?.date ?? null;
+              setWeek((current) => addTaskToWeek(current, { ...created, scheduledFor: loadedToday }));
+            }
+          } else {
+            setPriorities((items) => [...items, created]);
+            const loadedToday = week.days.find((day) => day.isToday)?.date ?? null;
+            setWeek((current) => addTaskToWeek(current, { ...created, scheduledFor: loadedToday }));
+          }
+          router.refresh();
+        } else {
+          const task: Priority = {
+            id: `preview-task-${Date.now()}`,
+            title: parsed.cleanTitle,
+            nextAction: "Start the first visible step",
+            estimateMinutes: parsed.estimateMinutes,
+            energy: parsed.energy,
+            completed: false,
+          };
+          if (scheduledTarget) {
+            setWeek((current) => addTaskToWeek(current, { ...task, scheduledFor: scheduledTarget }));
+            setNotice(`Scheduled "${task.title}" for ${parsed.targetDateLabel ?? scheduledTarget} in this preview.`);
+          } else {
+            setPriorities((items) => [...items, task]);
+            const loadedToday = week.days.find((day) => day.isToday)?.date ?? null;
+            setWeek((current) => addTaskToWeek(current, { ...task, scheduledFor: loadedToday }));
+            setNotice(`Added "${task.title}" to Today in this preview.`);
+          }
+        }
+        setCaptureText("");
+        closeCaptureModal();
+        play("primary");
+        return;
+      }
+      if (cloudMode) {
+        const result = await captureInboxItem(text);
+        setNotice(result.message);
+        if (!result.ok) return;
+        if (result.item) setInboxItems((items) => [result.item as InboxItem, ...items]);
+      } else {
+        setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", version: 1 }, ...items]);
+        setNotice("Captured safely. You can decide what it means later.");
+      }
+      setCaptureText("");
+      closeCaptureModal();
+      play("capture");
+    } finally {
       setSaving(false);
-      setNotice(result.message);
-      if (!result.ok) return;
-      if (result.item) setInboxItems((items) => [result.item as InboxItem, ...items]);
-    } else {
-      setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", version: 1 }, ...items]);
     }
-    setCaptureText("");
-    setCaptureOpen(false);
-    play("capture");
-    setNotice("Captured safely. You can decide what it means later.");
-    setSaving(false);
   }
 
   function openTaskComposer(item?: InboxItem, context?: { project: OutcomeProject; goalId: string }) {
@@ -756,7 +1087,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     if (activeView === "inbox") return <InboxView items={inboxItems} saving={saving} onCreateTask={(item) => openTaskComposer(item)} onDismiss={(id) => void dismissInbox(id)} />;
     if (activeView === "gtd") return <GtdWorkspace key={gtdRevision} initial={gtdInitial} cloudMode={cloudMode} onNotice={setNotice} onInboxProcessed={(id)=>setInboxItems((items)=>items.filter((item)=>item.id!==id))} />;
     if (activeView === "prioritize") return <PrioritizeView initial={initialSnapshot.prioritization} cloudMode={cloudMode} onNotice={setNotice} onStartFocus={(taskId) => { setFocusTaskId(taskId); setActiveView("focus"); }} />;
-    if (activeView === "focus") return <FocusSessionView focus={initialSnapshot.focus} tasks={initialSnapshot.prioritization.tasks} preselectedTaskId={focusTaskId} cloudMode={cloudMode} onNotice={setNotice} onReturnToday={() => setActiveView("today")} />;
+    if (activeView === "focus") return <FocusSessionView focus={initialSnapshot.focus} tasks={initialSnapshot.prioritization.tasks} preselectedTaskId={focusTaskId} cloudMode={cloudMode} recommendedPreset={energyAdaptation.recommendedPreset} onParkThought={parkFocusThought} onNotice={setNotice} onReturnToday={() => setActiveView("today")} />;
     if (activeView === "time-blocks") return <TimeBlockingView initial={initialSnapshot.timeBlocking} tasks={initialSnapshot.prioritization.tasks} cloudMode={cloudMode} onNotice={setNotice} onStartFocus={(taskId) => { setFocusTaskId(taskId); setActiveView("focus"); }} />;
     if (activeView === "week") return <WeekView week={week} saving={saving} onMove={(task, date) => void rescheduleTask(task, date)} />;
     if (activeView === "review") return <ReviewView review={initialSnapshot.review} step={reviewStep} setStep={setReviewStep} win={reviewWin} setWin={setReviewWin} reflection={reviewReflection} setReflection={setReviewReflection} outcomes={reviewOutcomes} setOutcomes={setReviewOutcomes} intention={reviewIntention} setIntention={setReviewIntention} decisions={reviewDecisions} setDecisions={setReviewDecisions} checklist={gtdChecklist} setChecklist={setGtdChecklist} completed={reviewCompleted} saving={saving} onFinish={() => void finishReview()} />;
@@ -883,7 +1214,10 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
         <div className="sidebar-foot">
           <div className="energy-mini"><span>Today&apos;s capacity</span><strong>{capacity}%</strong></div>
           <div className="mini-progress" aria-hidden="true"><span style={{ width: `${capacity}%` }} /></div>
-          <button className="text-button" type="button" onClick={restartFromNow}>Start fresh from now</button>
+          <div className="sidebar-ritual-row">
+            <button className="text-button" type="button" onClick={openFreshStart}>Start fresh</button>
+            <button className="text-button" type="button" onClick={openShutdown}>Shut down</button>
+          </div>
           {cloudMode && <button className="sign-out-button" type="button" disabled={signingOut} onClick={() => void handleSignOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>}
           <nav className="app-policy-links" aria-label="Privacy and support"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
         </div>
@@ -963,13 +1297,57 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
           <ViewTransition viewKey={activeView}>
           {activeView === "today" ? <>
           <section className="today-intro" id="today" aria-labelledby="today-heading">
-            <div><p className="section-kicker">TODAY</p><h2 id="today-heading">Make the next step obvious.</h2><p className="section-copy">Three priorities, one starting point, and room for real life.</p></div>
-            <button className={`secondary-button ${showLowEnergy ? "selected" : ""}`} type="button" onClick={() => { play(showLowEnergy ? "toggleOff" : "toggleOn"); setShowLowEnergy((value) => !value); }}><LifeOsIcon name="energy" size={15} /> {showLowEnergy ? "Show all priorities" : "Show low-energy options"}</button>
+            <div><p className="section-kicker">TODAY</p><h2 id="today-heading">Make the next step obvious.</h2><p className="section-copy">{energyAdaptation.headline}</p></div>
+            <div className="today-controls">
+              <div className="energy-dial" role="group" aria-label="Day energy level">
+                {([
+                  ["low", "Gentle"],
+                  ["steady", "Steady"],
+                  ["peak", "Deep"],
+                ] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`energy-dial-btn ${mode} ${energyAdaptation.activeMode === mode ? "active" : ""}`}
+                    aria-pressed={energyAdaptation.activeMode === mode}
+                    onClick={() => {
+                      play("toggleOn");
+                      setSelectedEnergyMode(mode);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="energy-dial-reason">{energyAdaptation.inferenceReason}</p>
+            </div>
           </section>
+
+          {livingSignals.length > 0 && (
+            <section className="living-signals" aria-label="Cross-hub living signals">
+              {livingSignals.map((signal) => (
+                <button
+                  key={signal.id}
+                  type="button"
+                  className="living-signal-card"
+                  onClick={() => navigateTo(signal.view)}
+                >
+                  <span className={`living-signal-icon ${signal.tone}`} aria-hidden="true">
+                    <LifeOsIcon name={signal.icon} size={16} />
+                  </span>
+                  <span className="living-signal-copy">
+                    <span>{signal.label}</span>
+                    <strong>{signal.value}</strong>
+                    <small>{signal.detail}</small>
+                  </span>
+                </button>
+              ))}
+            </section>
+          )}
 
           <div className={`attention-grid ${initialSnapshot.guidedMode ? "" : "unguided"}`}>
             <section className="panel priority-panel" aria-labelledby="priorities-heading">
-              <PanelHeading number="01" title={showLowEnergy ? "Low-energy options" : "Your three priorities"} detail={`${completed} of ${priorities.length} complete`} />
+              <PanelHeading number="01" title={energyAdaptation.activeMode === "low" ? "Gentle priorities first" : energyAdaptation.activeMode === "peak" ? "Deep-focus priorities first" : "Your three priorities"} detail={`${completed} of ${priorities.length} complete`} />
               <div className="priority-list">
                 {visiblePriorities.length ? visiblePriorities.map((priority) => (
                   <label className={`priority-item ${priority.completed ? "completed" : ""}`} key={priority.id}>
@@ -981,13 +1359,21 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
                     <span className="priority-copy"><strong>{priority.title}</strong><small>{priority.nextAction} · {priority.estimateMinutes} min</small></span>
                     <EnergyTag level={priority.energy} />
                   </label>
-                )) : <p className="empty-state">No low-energy priority is waiting. You can add one without changing the rest of your day.</p>}
+                )) : <p className="empty-state">No priority is waiting right now. You can add one without changing the rest of your day.</p>}
               </div>
               <button className="add-priority-button" type="button" onClick={() => { play("modalOpen"); openTaskComposer(); }}><LifeOsIcon name="plus" size={14} /> Add a priority</button>
             </section>
 
             {initialSnapshot.guidedMode && <GlassSpotlightCard as="aside" className="now-panel" aria-labelledby="now-heading">
               <div className="time-orbit" aria-hidden="true"><span className="orbit-dot" /><span>NOW</span></div>
+              <span className="energy-match-badge">
+                <LifeOsIcon name="sparkle" size={13} />
+                {energyAdaptation.recommendedPreset === "just_start"
+                  ? "Recommended · 5 min start"
+                  : energyAdaptation.recommendedPreset === "deep"
+                    ? "Recommended · 45 min deep"
+                    : "Recommended · 25 min focus"}
+              </span>
               <p className="section-kicker light">NEXT CLEAR STEP</p>
               <h3 id="now-heading">{nextPriority ? nextPriority.title : "Your anchors are complete."}</h3>
               <p>{nextPriority?.nextAction ?? "Choose what would make the rest of today feel lighter."}</p>
@@ -1233,10 +1619,18 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
                   <button
                     type="button"
                     className="mobile-sheet-tile"
-                    onClick={() => { setMobileMoreOpen(false); restartFromNow(); }}
+                    onClick={openFreshStart}
                   >
                     <LifeOsIcon name="energy" size={16} />
                     <span>Fresh start</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mobile-sheet-tile"
+                    onClick={openShutdown}
+                  >
+                    <LifeOsIcon name="moon" size={16} />
+                    <span>Shut down</span>
                   </button>
                 </div>
               </div>
@@ -1252,6 +1646,12 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
         onOpen={() => { play("modalOpen"); setSearchOpen(true); }}
         onClose={() => setSearchOpen(false)}
         onNavigate={(view) => navigateTo(view)}
+        onRunCommand={handleQuickCommand}
+        onQuickCapture={(text) => {
+          setCaptureText(text);
+          setCaptureOverride("auto");
+          setCaptureOpen(true);
+        }}
       />
 
       <NotificationCenter
@@ -1268,17 +1668,84 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
         }}
       />
 
+      <StartFreshModal
+        open={freshStartOpen}
+        priorities={priorities}
+        tomorrowDate={tomorrowDate}
+        busy={ritualBusy}
+        onClose={() => setFreshStartOpen(false)}
+        onApplyFreshStart={(moveIds, remainingMinutes) => void handleApplyFreshStart(moveIds, remainingMinutes)}
+      />
+
+      <ShutdownRitualModal
+        open={shutdownOpen}
+        summary={shutdownSummary}
+        openPriorities={priorities.filter((item) => !item.completed)}
+        tomorrowDate={tomorrowDate}
+        existingEntry={journalSnapshot.todayEntry}
+        busy={ritualBusy}
+        onClose={() => setShutdownOpen(false)}
+        onTaskAction={(priority, action) => void handleShutdownTaskAction(priority, action)}
+        onCompleteShutdown={handleCompleteShutdown}
+      />
+
       {captureOpen && (
-        <div className="modal-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) { play("modalClose"); setCaptureOpen(false); } }}>
+        <div className="modal-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) { play("modalClose"); closeCaptureModal(); } }}>
           <section className="capture-modal" role="dialog" aria-modal="true" aria-labelledby="capture-heading">
-            <button className="modal-close" type="button" onClick={() => { play("modalClose"); setCaptureOpen(false); }} aria-label="Close capture"><LifeOsIcon name="close" size={18} /></button>
-            <p className="section-kicker">QUICK CAPTURE</p>
+            <button className="modal-close" type="button" onClick={() => { play("modalClose"); closeCaptureModal(); }} aria-label="Close capture"><LifeOsIcon name="close" size={18} /></button>
+            <p className="section-kicker">SMART QUICK CAPTURE</p>
             <h2 id="capture-heading">Get it out of your head.</h2>
-            <p>No organizing needed. Put it somewhere safe and return to what matters.</p>
+            <p>Write naturally—tasks, shopping, spending, or links route automatically.</p>
+            <div className="capture-intent-toggle" role="group" aria-label="Capture destination">
+              {([
+                ["auto", "Auto"],
+                ["inbox", "Inbox"],
+                ["task", "Task"],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`capture-intent-btn ${captureOverride === mode ? "active" : ""}`}
+                  aria-pressed={captureOverride === mode}
+                  onClick={() => {
+                    play("tap");
+                    setCaptureOverride(mode);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <form onSubmit={submitCapture}>
               <label htmlFor="capture-text">What has your attention?</label>
-              <textarea id="capture-text" autoFocus value={captureText} onChange={(event) => setCaptureText(event.target.value)} placeholder="A task, thought, reminder, or distraction…" rows={4} />
-              <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => { play("modalClose"); setCaptureOpen(false); }}>Cancel</button><button className="primary-button compact" type="submit" disabled={saving}>{saving ? "Saving…" : "Save to Inbox"}</button></div>
+              <textarea id="capture-text" autoFocus value={captureText} onChange={(event) => setCaptureText(event.target.value)} placeholder="Send deck tomorrow 30m #high · buy 2 bags oats · spent $18 lunch" rows={3} />
+              <div className="smart-capture-preview" aria-live="polite">
+                {captureText.trim() ? (
+                  <div className="capture-chip-row">
+                    {captureOverride !== "auto" && (
+                      <span className="capture-chip neutral">Override: {captureOverride === "inbox" ? "Inbox" : "Task"}</span>
+                    )}
+                    {parsedCapture.chips.map((chip) => (
+                      <span className={`capture-chip ${chip.tone}`} key={chip.id}>{chip.label}</span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="capture-hint">Try: &ldquo;Send deck tomorrow 30m #high&rdquo;, &ldquo;buy 2 bags oats&rdquo;, or &ldquo;spent $18 lunch&rdquo;.</p>
+                )}
+              </div>
+              <div className="modal-actions">
+                <button className="secondary-button" type="button" onClick={() => { play("modalClose"); closeCaptureModal(); }}>Cancel</button>
+                <button className="primary-button compact" type="submit" disabled={saving}>
+                  {saving ? "Saving…" : {
+                    inbox: "Save to Inbox",
+                    task: "Add task",
+                    shopping: "Add to Shopping",
+                    expense: "Record expense",
+                    income: "Record income",
+                    learning: "Save to Learning",
+                  }[effectiveCaptureKind]}
+                </button>
+              </div>
             </form>
           </section>
         </div>

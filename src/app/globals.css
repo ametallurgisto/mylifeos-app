@@ -5,7 +5,8 @@
    2. Shared tokens         type, glass material, motion
    3. Views                 every colour below resolves to a token from 1–2
    4. Shared components     ambient backdrop, glass, appearance, icons, motion,
-                            navigation, attention triage, mobile dock and sheet
+                            navigation, attention triage, mobile dock and sheet,
+                            energy dial, signals, smart capture, commands, rituals
    5. Accessibility         reduced motion / transparency, higher contrast
 
    Rule of thumb: never write a literal colour outside section 1. Text that sits
@@ -59,6 +60,7 @@
   --red-line: rgba(248, 113, 113, .36);
   --violet-ink: #dcc6ff;
   --violet-tint: rgba(190, 140, 255, .17);
+  --violet-line: rgba(190, 140, 255, .38);
   --blue-wash: rgba(96, 165, 250, .085);
   --blue-line: rgba(96, 165, 250, .34);
   --block-focus: #5eead4;
@@ -142,6 +144,7 @@
   --hero-muted: #a5b2cb;
   --hero-line: rgba(255, 255, 255, .15);
   --hero-veil: rgba(255, 255, 255, .035);
+  --hero-chip: rgba(255, 255, 255, .08);
   --hero-accent: #5eead4;
   --hero-accent-soft: rgba(94, 234, 212, .15);
   --hero-kicker: #ffd08a;
@@ -194,6 +197,7 @@
   --red-line: rgba(251, 113, 133, .36);
   --violet-ink: #cfcbff;
   --violet-tint: rgba(150, 140, 255, .18);
+  --violet-line: rgba(150, 140, 255, .4);
   --blue-wash: rgba(96, 165, 250, .085);
   --blue-line: rgba(96, 165, 250, .34);
   --block-focus: #34d399;
@@ -270,6 +274,7 @@
   --hero-muted: #9ebcbd;
   --hero-line: rgba(186, 255, 240, .17);
   --hero-veil: rgba(186, 255, 240, .035);
+  --hero-chip: rgba(186, 255, 240, .08);
   --hero-accent: #34d399;
   --hero-accent-soft: rgba(52, 211, 153, .16);
   --hero-kicker: #ffd795;
@@ -322,6 +327,7 @@
   --red-line: rgba(166, 77, 67, .32);
   --violet-ink: #5c4080;
   --violet-tint: rgba(120, 82, 160, .14);
+  --violet-line: rgba(120, 82, 160, .32);
   --blue-wash: rgba(70, 120, 200, .07);
   --blue-line: rgba(70, 120, 200, .3);
   --block-focus: #2d7b72;
@@ -398,6 +404,7 @@
   --hero-muted: #b6c0cd;
   --hero-line: rgba(255, 255, 255, .16);
   --hero-veil: rgba(255, 255, 255, .035);
+  --hero-chip: rgba(255, 255, 255, .08);
   --hero-accent: #7ad0c6;
   --hero-accent-soft: rgba(122, 208, 198, .15);
   --hero-kicker: #ecca95;
@@ -554,7 +561,7 @@ main { width: min(1160px, calc(100% - 56px)); margin: 0 auto; padding: 48px 0 88
 
 .today-intro { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
 .today-intro h2, .hubs-preview h2 { margin-bottom: 8px; font-size: clamp(30px,4vw,50px); line-height: 1.04; letter-spacing: -.025em; }
-.section-copy { margin-bottom: 0; color: var(--muted); }
+.section-copy { margin-bottom: 0; color: var(--ink-soft); }
 .secondary-button { min-height: 42px; padding: 0 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-bg); color: var(--ink-soft); font-size: 12px; font-weight: 750; box-shadow: var(--control-shadow); }
 .secondary-button:hover, .secondary-button.selected { border-color: var(--brand-line); background: var(--brand-tint); color: var(--brand-ink); }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; padding: 11px 14px 11px 16px; border: 1px solid var(--teal-line); border-radius: 12px; background: var(--teal-tint); color: var(--teal-ink); font-size: 13px; }
@@ -2348,6 +2355,154 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
   .time-block-modal .field-grid { grid-template-columns: 1fr; }
 }
 
+/* 4j. Phase 3: energy dial, living signals, smart capture, commands, parking lot,
+       day rituals ---------------------------------------------------------- */
+
+/* Energy dial. <div class="today-controls"><div class="energy-dial" role="group">three
+     .energy-dial-btn.low|steady|peak [active]</div><p class="energy-dial-reason">…</p></div>
+   Both sit straight on the canvas, where a drifting orb can pass behind them: --muted drops
+   under 4.5:1 there, so resting text is --ink-soft and active tints get a surface beneath. */
+.today-controls { display: flex; min-width: 0; max-width: 100%; flex: 0 0 auto; flex-direction: column; align-items: flex-end; }
+.energy-dial { display: inline-flex; max-width: 100%; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--segment-bg); -webkit-backdrop-filter: var(--glass-blur-soft); backdrop-filter: var(--glass-blur-soft); box-shadow: var(--tile-shadow); }
+.energy-dial-btn { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.energy-dial-btn.active { border-color: var(--line-strong); background: var(--segment-active); box-shadow: var(--segment-shadow); color: var(--ink); }
+.energy-dial-btn.low.active { border-color: var(--teal-line); background: linear-gradient(var(--teal-tint), var(--teal-tint)), var(--surface-strong); color: var(--teal-ink); }
+.energy-dial-btn.steady.active { border-color: var(--brand-line); background: linear-gradient(var(--brand-tint), var(--brand-tint)), var(--surface-strong); color: var(--brand-ink); }
+.energy-dial-btn.peak.active { border-color: var(--violet-line); background: linear-gradient(var(--violet-tint), var(--violet-tint)), var(--surface-strong); color: var(--violet-ink); }
+.energy-dial-reason { max-width: 300px; margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.4; text-align: right; text-wrap: balance; }
+
+/* Sits on the dark hero glass in every theme, so it takes hero tokens, never --ink. */
+.energy-match-badge { display: inline-flex; width: fit-content; max-width: 100%; align-items: center; gap: 6px; margin-bottom: 12px; padding: 5px 10px; border: 1px solid var(--hero-line); border-radius: 999px; background: var(--hero-chip); color: var(--hero-soft); font-size: 11px; font-weight: 750; }
+/* As a direct <p> it would otherwise pick up the Now panel's body-copy size and height. */
+.now-panel > p.energy-match-badge.energy-match-badge { min-height: 0; font-size: 11px; }
+
+/* Living signals */
+.living-signals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
+.living-signal-card { display: flex; min-width: 0; align-items: center; gap: 11px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); -webkit-backdrop-filter: var(--glass-blur-soft); backdrop-filter: var(--glass-blur-soft); box-shadow: var(--tile-shadow); color: var(--ink); cursor: pointer; text-align: left; }
+.living-signal-icon { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 11px; background: var(--chip-bg); color: var(--ink-soft); }
+.living-signal-icon.teal { background: var(--teal-tint); color: var(--teal-ink); }
+/* min-height and padding undo the sidebar's global .brand lockup rule. */
+.living-signal-icon.brand { min-height: 0; padding: 0; background: var(--brand-tint); color: var(--brand-ink); }
+.living-signal-icon.amber { background: var(--amber-tint); color: var(--amber-ink); }
+.living-signal-icon.neutral { background: var(--chip-bg); color: var(--ink-soft); }
+.living-signal-copy { display: grid; min-width: 0; gap: 1px; }
+.living-signal-copy > span { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.living-signal-copy > strong { overflow: hidden; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.living-signal-copy > small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Smart capture. Chips change on every keystroke, so they never animate in. */
+.capture-intent-toggle { display: inline-flex; width: fit-content; max-width: 100%; flex-wrap: wrap; gap: 4px; margin: 12px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--segment-bg); }
+.capture-intent-btn { min-height: 32px; padding: 0 11px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 700; }
+.capture-intent-btn.active { border-color: var(--line-strong); background: var(--segment-active); box-shadow: var(--segment-shadow); color: var(--ink); }
+.smart-capture-preview { display: grid; gap: 8px; margin-top: 8px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-soft); }
+.capture-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.capture-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--chip-bg); color: var(--ink-soft); font-size: 11px; font-weight: 750; overflow-wrap: anywhere; }
+.capture-chip.brand { min-height: 0; border-color: var(--brand-line); background: var(--brand-tint); color: var(--brand-ink); }
+.capture-chip.teal { border-color: var(--teal-line); background: var(--teal-tint); color: var(--teal-ink); }
+.capture-chip.amber { border-color: var(--amber-line); background: var(--amber-tint); color: var(--amber-ink); }
+.capture-chip.violet { border-color: var(--violet-line); background: var(--violet-tint); color: var(--violet-ink); }
+.capture-chip.neutral { border-color: var(--line); background: var(--chip-bg); color: var(--ink-soft); }
+.capture-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+
+/* Command palette, inside .search-body */
+.command-section { display: grid; gap: 8px; }
+.command-section + :is(.command-section, .search-results), .search-results + .command-section { margin-top: 18px; }
+.command-heading { margin: 0; color: var(--muted); font-family: var(--font-sans); font-size: 11px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+.command-list { display: grid; gap: 5px; }
+.command-item { display: grid; width: 100%; min-height: 52px; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid transparent; border-radius: 13px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
+.command-item:focus-visible { border-color: var(--brand-line); background: var(--brand-tint); }
+.command-item:is(:hover, :focus-visible) kbd { color: var(--ink-soft); }
+.command-icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px; background: var(--brand-tint); color: var(--brand-ink); }
+.command-copy { display: grid; min-width: 0; gap: 1px; }
+.command-copy > strong { color: var(--ink); font-size: 13px; }
+.command-copy > small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.command-item kbd { padding: 3px 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--chip-bg); color: var(--muted); font-family: inherit; font-size: 11px; font-weight: 750; }
+.search-capture-bar { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 11px 14px; border: 1px dashed var(--brand-line); border-radius: 13px; background: var(--brand-wash); color: var(--brand-ink); cursor: pointer; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; text-align: left; }
+
+/* Focus parking lot */
+.focus-parking { min-width: 0; grid-column: 1 / -1; padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-soft); }
+.focus-parking-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.focus-parking-head .section-kicker { margin: 0; }
+.focus-parking-count { padding: 2px 8px; border-radius: 999px; background: var(--teal-tint); color: var(--teal-ink); font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 750; white-space: nowrap; }
+.focus-parking-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 10px; }
+.focus-parking-form input { width: 100%; min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: 10px; background: var(--field-bg); color: var(--ink); font: inherit; font-size: 13px; }
+.focus-parking-form button { min-height: 42px; padding: 0 14px; border: 1px solid var(--teal-line); border-radius: 10px; background: var(--teal-tint); color: var(--teal-ink); cursor: pointer; font-size: 12px; font-weight: 750; white-space: nowrap; }
+.focus-parking-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.focus-parked-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-raised); color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Day rituals. Pair with the shared dialog surface: <section class="capture-modal ritual-modal">. */
+.ritual-modal { width: min(580px, 100%); max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px); overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+.ritual-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 18px; padding: 0; list-style: none; }
+.ritual-step-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-soft); color: var(--muted); font-size: 11px; font-weight: 750; }
+.ritual-step-pill.active { border-color: var(--brand-line); background: var(--brand-tint); color: var(--brand-ink); }
+.ritual-step-pill.done { border-color: var(--teal-line); background: var(--teal-tint); color: var(--teal-ink); }
+.ritual-window-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.ritual-choice-btn { display: grid; min-height: 56px; place-content: center; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-raised); color: var(--ink-soft); cursor: pointer; text-align: center; }
+.ritual-choice-btn strong { color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.ritual-choice-btn small { color: var(--muted); font-size: 11px; }
+.ritual-choice-btn.active { border-color: var(--brand); background: var(--brand-tint); box-shadow: inset 0 0 0 1px var(--brand-line); color: var(--brand-ink); }
+.ritual-task-list { display: grid; gap: 8px; margin: 12px 0 18px; padding: 0; list-style: none; }
+.ritual-task-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); }
+.ritual-task-row.keep { border-color: var(--teal-line); background: var(--teal-wash); }
+.ritual-task-row.move { border-color: var(--amber-line); background: var(--amber-wash); }
+.ritual-task-copy { min-width: 0; flex: 1 1 190px; overflow-wrap: anywhere; }
+.ritual-task-copy strong { display: block; color: var(--ink); font-size: 13px; }
+.ritual-task-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.ritual-stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.ritual-stats-grid > article { padding: 13px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); text-align: center; }
+.ritual-stats-grid strong { display: block; color: var(--ink); font-family: var(--font-heading); font-size: 24px; font-variant-numeric: tabular-nums; }
+.ritual-stats-grid small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.ritual-rating-group { display: grid; gap: 8px; margin-top: 14px; }
+.ritual-rating-group > span { color: var(--ink-soft); font-size: 12px; font-weight: 750; }
+.ritual-rating-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ritual-rating-btn { display: grid; width: 40px; height: 40px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-raised); color: var(--ink-soft); cursor: pointer; font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 750; }
+.ritual-rating-btn.selected { border-color: var(--teal); background: var(--teal); box-shadow: 0 0 14px var(--teal-line); color: var(--on-teal); }
+.ritual-complete { display: grid; gap: 10px; justify-items: center; padding: 28px 18px; text-align: center; }
+.ritual-complete-badge { display: grid; width: 56px; height: 56px; place-items: center; border: 1px solid var(--teal-line); border-radius: 50%; background: var(--teal-tint); color: var(--teal-ink); animation: check-pop 420ms var(--ease-spring); }
+
+/* The rail has no height to spare at 1280x800: two links share one short line. */
+.sidebar-ritual-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-bottom: 4px; }
+.sidebar-ritual-row .text-button { min-height: 28px; margin-right: 0; white-space: nowrap; }
+
+@media (hover: hover) {
+  .living-signal-card:hover { border-color: var(--line-strong); box-shadow: var(--tile-shadow-hover); transform: translateY(-1px); }
+  .energy-dial-btn:not(.active):hover, .capture-intent-btn:not(.active):hover { background: var(--hover-bg); color: var(--ink); }
+  .command-item:hover { border-color: var(--brand-line); background: var(--brand-tint); }
+  .search-capture-bar:hover { border-color: var(--brand); background: var(--brand-tint); }
+  .ritual-choice-btn:not(.active):hover, .ritual-rating-btn:not(.selected):hover { border-color: var(--line-strong); background: var(--hover-bg); color: var(--ink); }
+}
+
+/* Four across beside the full rail leaves little room for text: spend less on padding. */
+@media (min-width: 961px) and (max-width: 1120px) {
+  .living-signals { gap: 8px; }
+  .living-signal-card { gap: 9px; padding: 11px 10px; }
+  .living-signal-icon { width: 30px; height: 30px; border-radius: 10px; }
+}
+
+@media (max-width: 960px) {
+  .living-signals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 820px) {
+  .focus-parking { grid-column: 1; }
+}
+
+@media (max-width: 720px) {
+  .today-controls { width: 100%; align-items: stretch; }
+  .energy-dial { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .energy-dial-btn { min-height: 40px; padding: 0 8px; }
+  .energy-dial-reason { max-width: none; text-align: left; }
+  .capture-intent-btn { min-height: 40px; }
+}
+
+@media (max-width: 620px) {
+  .focus-parking-form { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 420px) {
+  .living-signals { grid-template-columns: 1fr; }
+}
+
 /* 5. Accessibility
    ========================================================================== */
 
@@ -2357,7 +2512,7 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 .reduce-motion .focus-halo::before, .reduce-motion .focus-halo-orb,
 .reduce-motion .view-transition, .reduce-motion.view-transition,
 .reduce-motion :is(.nav-dot, .mobile-dock-dot):is(.urgent, .focus-live), .reduce-motion .attention-pill-dot,
-.reduce-motion .mobile-more-backdrop, .reduce-motion .mobile-more-sheet { animation: none !important; will-change: auto; }
+.reduce-motion .mobile-more-backdrop, .reduce-motion .mobile-more-sheet, .reduce-motion .ritual-complete-badge { animation: none !important; will-change: auto; }
 .reduce-motion .life-toggle-chevron { transition: none !important; }
 .reduce-motion .ambient-backdrop, body:has(.reduce-motion) .ambient-backdrop { transform: none !important; transition: none !important; }
 .reduce-motion .celebration-burst, .reduce-motion .burst-particle { display: none !important; }
@@ -2368,7 +2523,7 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 @media (prefers-reduced-motion: reduce) {
   .ambient-orb, .focus-halo::before, .focus-halo-orb, .view-transition,
   :is(.nav-dot, .mobile-dock-dot):is(.urgent, .focus-live), .attention-pill-dot,
-  .mobile-more-backdrop, .mobile-more-sheet { animation: none !important; will-change: auto; }
+  .mobile-more-backdrop, .mobile-more-sheet, .ritual-complete-badge { animation: none !important; will-change: auto; }
   .life-toggle-chevron { transition: none !important; }
   .ambient-backdrop { transform: none !important; transition: none !important; }
   .celebration-burst, .burst-particle { display: none !important; }
@@ -2380,12 +2535,14 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 @media (prefers-reduced-transparency: reduce) {
   :root, [data-theme] { --glass-blur: none; --glass-blur-soft: none; --surface: var(--surface-solid); --surface-strong: var(--surface-solid); --surface-tile: var(--surface-solid); --surface-modal: var(--surface-solid); --surface-sidebar: var(--surface-solid); --surface-topbar: var(--surface-solid); --surface-dock: var(--surface-solid); }
   .ambient-backdrop { display: none; }
-  .workspace-subtabs, .quick-triage-strip, .mobile-more-sheet { background-color: var(--surface-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .workspace-subtabs, .quick-triage-strip, .mobile-more-sheet,
+  .living-signal-card, .energy-dial, .capture-intent-toggle, .smart-capture-preview { background-color: var(--surface-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .mobile-more-backdrop { background: var(--canvas); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root, [data-theme] { --surface: var(--surface-solid); --surface-strong: var(--surface-solid); --surface-tile: var(--surface-solid); --surface-sidebar: var(--surface-solid); --surface-topbar: var(--surface-solid); --surface-dock: var(--surface-solid); }
-  .workspace-subtabs, .quick-triage-strip, .mobile-more-sheet { background-color: var(--surface-solid); }
+  .workspace-subtabs, .quick-triage-strip, .mobile-more-sheet,
+  .living-signal-card, .energy-dial, .capture-intent-toggle, .smart-capture-preview { background-color: var(--surface-solid); }
   .mobile-more-backdrop { background: var(--canvas); }
 }
 
