@@ -9,7 +9,7 @@ export const demoPlannerSnapshot: PlannerSnapshot = {
   inboxCount: 2,
   dueTodayCount: 2,
   overdueCount: 1,
-  scheduledMinutes: 130,
+  scheduledMinutes: 95,
   timeBlockedTaskIds: ["proposal"],
   availableMinutes: 360,
   prioritization: buildPrioritizationSnapshot([
@@ -240,8 +240,9 @@ export const demoPlannerSnapshot: PlannerSnapshot = {
     { id: "shopping", title: "Buy vegetables and oats", nextAction: "Use the saved shopping list", estimateMinutes: 15, energy: "Low", completed: false },
   ],
   schedule: [
-    { id: "reset", time: "09:30", title: "Planning and inbox reset", detail: "30 minutes · Work", tone: "work" },
-    { id: "focus", time: "11:00", title: "Protected focus block", detail: "60 minutes · No notifications", tone: "focus" },
-    { id: "walk", time: "15:30", title: "Walk and reset", detail: "20 minutes · Health", tone: "personal" },
+    { id: "proposal-block", time: "08:00", title: "Send revised proposal", detail: "25 minutes · Focus", tone: "focus" },
+    { id: "buffer", time: "09:00", title: "Transition buffer", detail: "15 minutes · Recovery", tone: "personal" },
+    { id: "walkthrough-block", time: "11:00", title: "Outline onboarding walkthrough", detail: "40 minutes · Work", tone: "work" },
+    { id: "shopping-block", time: "15:30", title: "Buy vegetables and oats", detail: "15 minutes · Personal", tone: "personal" },
   ],
 };

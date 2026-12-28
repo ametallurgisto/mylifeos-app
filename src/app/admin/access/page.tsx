@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandMark } from "@/components/icons";
 import { requireAdmin } from "@/lib/access-control";
 import { changeAccessStatus } from "./actions";
 import { InviteForm } from "./invite-form";
@@ -33,7 +34,7 @@ export default async function AccessAdminPage() {
   return (
     <main className="admin-access-page">
       <header className="admin-access-hero">
-        <Link className="brand" href="/app"><span className="brand-mark" aria-hidden="true">M</span><span><strong>LIFE OS</strong><small>Owner control center</small></span></Link>
+        <Link className="brand" href="/app"><BrandMark /><span><strong>LIFE OS</strong><small>Owner control center</small></span></Link>
         <div><p className="section-kicker">ACCESS ADMINISTRATION</p><h1>Manage people using LIFE OS.</h1><p>Review direct invitations, pause access without erasing someone&apos;s planner, or revoke access while preserving the account record.</p></div>
       </header>
 

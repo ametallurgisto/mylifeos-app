@@ -1,40 +1,46 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { EnergyLevel, HealthMetric, HealthMetricValueType, HealthSnapshot, InboxItem, LearningItem, LearningItemType, LearningSnapshot, LearningStatus, LifestyleSnapshot, MoneyDirection, MoneySnapshot, OutcomeProject, OutcomesSnapshot, PlannerSnapshot, Priority, ReflectionEntry, ReviewSnapshot, RoutineOutcome, RoutinesSnapshot, ShoppingItem, WatchItem, WatchMediaType, WatchStatus, WeekSnapshot, WeekTask } from "@/domain/planner";
-import type { SearchDestination } from "@/domain/search";
+import { buildAttentionItems, summarizeAttention, type AttentionItem, type TriageAction } from "@/domain/attention";
+import { LIFE_HUB_TABS, PRIMARY_ANCHORS, REFLECT_SUBTABS, getAnchorForView, getSubtabsForAnchor, isLifeHubView, isPlanSubView, isReflectSubView, resolveAnchorTargetView, type AppView, type LifeHubView, type PlanSubView, type PrimaryAnchor, type ReflectSubView } from "@/domain/navigation";
 import { captureInboxItem, completeWeeklyReview, createHealthMetric, createLearningItem, createMoneyBudget, createMoneySubscription, createMoneyTransaction, createOutcome, createRecipe, createRoutine, createShoppingItem, createWatchItem, dismissInboxItem, logHealthMetric, logWorkout, rescheduleWeekTask, saveLearningNote, saveLearningProgress, saveMilestoneCompletion, savePriorityCompletion, saveRoutineLog, saveTodayTask, setShoppingPurchased, updateWatchStatus } from "@/app/app/actions";
 import { createClient } from "@/lib/supabase/client";
 import { AppearanceControls, useAppearance } from "@/components/appearance-provider";
-import { BrandMark, LifeOsIcon, type LifeOsIconName } from "@/components/icons";
+import { BrandMark, LifeOsIcon } from "@/components/icons";
 import { AmbientBackdrop, AnimatedCheckmark, CapacityRingSvg, CelebrationBurst, GlassSpotlightCard, ViewTransition } from "@/components/motion-primitives";
 import { GlobalSearch } from "@/components/global-search";
-import { buildNotifications, NotificationCenter } from "@/components/notification-center";
+import { NotificationCenter } from "@/components/notification-center";
 import { PrioritizeView } from "@/components/prioritize-view";
 import { FocusSessionView } from "@/components/focus-session-view";
 import { TimeBlockingView } from "@/components/time-blocking-view";
 import { GtdWorkspace } from "@/components/gtd-workspace";
 import { JournalWorkspace, TodayJournalCard } from "@/components/journal-workspace";
 
-const navigation: ReadonlyArray<readonly [string, LifeOsIconName]> = [
-  ["Today", "today"],
-  ["Inbox", "inbox"],
-  ["GTD", "gtd"],
-  ["Prioritize", "prioritize"],
-  ["Focus", "focus"],
-  ["Time blocks", "timeBlocks"],
-  ["Week", "week"],
-  ["Review", "review"],
-];
+const planViewLabels: Record<PlanSubView, string> = {
+  inbox: "Inbox",
+  gtd: "GTD",
+  prioritize: "Prioritize",
+  "time-blocks": "Time blocks",
+  week: "Week",
+};
 
-const hubs = ["Plan", "Outcomes", "Routines", "Learning", "Reflection", "Money", "Health", "Lifestyle"];
 type ReviewDecision = "keep" | "next_week" | "backlog";
 
 export function TodayExperience({ initialSnapshot, cloudMode = false }: { initialSnapshot: PlannerSnapshot; cloudMode?: boolean }) {
   const router = useRouter();
   const { play } = useAppearance();
-  const [activeView, setActiveView] = useState<SearchDestination | "review">("today");
+  const [activeView, setActiveView] = useState<AppView>("today");
+  const [anchorMemory, setAnchorMemory] = useState<{ plan: PlanSubView; reflect: ReflectSubView; life: LifeHubView }>({
+    plan: "inbox",
+    reflect: "reflection",
+    life: "outcomes",
+  });
+  const [lifeRailOpen, setLifeRailOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [snoozedAttentionIds, setSnoozedAttentionIds] = useState<string[]>([]);
+  const [triageBusyId, setTriageBusyId] = useState<string | null>(null);
   const [burstKeys, setBurstKeys] = useState<Record<string, number>>({});
   const [priorities, setPriorities] = useState(initialSnapshot.priorities);
   const [week, setWeek] = useState(initialSnapshot.week);
@@ -62,7 +68,6 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const [sourceInboxId, setSourceInboxId] = useState<string | undefined>();
   const [sourceProject, setSourceProject] = useState<OutcomeProject | undefined>();
   const [sourceGoalId, setSourceGoalId] = useState<string | undefined>();
-  const [capturedCount, setCapturedCount] = useState(0);
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -141,7 +146,24 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     [priorities, showLowEnergy],
   );
   const searchSnapshot = useMemo(() => ({ ...initialSnapshot, priorities, inboxItems, week }), [initialSnapshot, inboxItems, priorities, week]);
-  const notifications = useMemo(() => buildNotifications(searchSnapshot), [searchSnapshot]);
+  const snoozedSet = useMemo(() => new Set(snoozedAttentionIds), [snoozedAttentionIds]);
+  const attentionItems = useMemo(
+    () => buildAttentionItems(searchSnapshot, { snoozedIds: snoozedSet, milestoneOverrides, routineOverrides }),
+    [milestoneOverrides, routineOverrides, searchSnapshot, snoozedSet],
+  );
+  const attentionSummary = useMemo(() => summarizeAttention(attentionItems), [attentionItems]);
+  const topAttentionItem = attentionItems[0] ?? null;
+  const activeAnchor = getAnchorForView(activeView);
+  const activeSubtabs = getSubtabsForAnchor(activeAnchor);
+  const focusRunning = initialSnapshot.focus.current?.status === "running";
+  const planHasUrgent = useMemo(
+    () => attentionItems.some((item) => item.anchor === "plan" && item.urgency === "now"),
+    [attentionItems],
+  );
+  const lifeHasUrgent = useMemo(
+    () => attentionItems.some((item) => item.anchor === "life" && item.urgency === "now"),
+    [attentionItems],
+  );
   const nextPriority = priorities.find((item) => !item.completed);
   const completed = priorities.filter((item) => item.completed).length;
   const blockedTaskIds = new Set(initialSnapshot.timeBlockedTaskIds);
@@ -152,9 +174,133 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const capacity = Math.round((scheduledMinutes / initialSnapshot.availableMinutes) * 100);
   const selectedHealthMetric = initialSnapshot.health.metrics.find((item) => item.id === healthMetricId);
 
-  function navigateTo(view: SearchDestination | "review") {
+  useEffect(() => {
+    if (!mobileMoreOpen) return;
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        play("modalClose");
+        setMobileMoreOpen(false);
+      }
+    }
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [mobileMoreOpen, play]);
+
+  function navigateTo(view: AppView) {
+    if (isPlanSubView(view)) {
+      setAnchorMemory((current) => ({ ...current, plan: view }));
+    } else if (isReflectSubView(view)) {
+      setAnchorMemory((current) => ({ ...current, reflect: view }));
+    } else if (isLifeHubView(view)) {
+      setAnchorMemory((current) => ({ ...current, life: view }));
+      setLifeRailOpen(true);
+    }
+    setMobileMoreOpen(false);
     if (view !== activeView) play("tap");
     setActiveView(view);
+  }
+
+  function selectAnchor(anchor: PrimaryAnchor) {
+    if (anchor === "life") {
+      if (activeAnchor === "life") {
+        play("tap");
+        setLifeRailOpen((open) => !open);
+      } else {
+        setLifeRailOpen(true);
+        navigateTo(resolveAnchorTargetView("life", anchorMemory));
+      }
+      return;
+    }
+    navigateTo(resolveAnchorTargetView(anchor, anchorMemory));
+  }
+
+  async function handleTriageAction(item: AttentionItem, action: TriageAction) {
+    if (action.kind === "start_focus") {
+      play("focusStart");
+      setFocusTaskId(action.taskId);
+      setNotificationOpen(false);
+      navigateTo("focus");
+      return;
+    }
+    if (action.kind === "promote_inbox") {
+      const inboxItem = inboxItems.find((entry) => entry.id === action.inboxId);
+      play("modalOpen");
+      setNotificationOpen(false);
+      openTaskComposer(inboxItem ?? { id: action.inboxId, body: action.body, kind: "capture", createdAt: "Inbox", version: 1 });
+      return;
+    }
+    if (action.kind === "snooze") {
+      setSnoozedAttentionIds((current) => (current.includes(action.itemId) ? current : [...current, action.itemId]));
+      play("toggleOff");
+      setNotice("Tucked away for today.");
+      return;
+    }
+    if (action.kind === "navigate") {
+      setNotificationOpen(false);
+      navigateTo(action.view);
+      return;
+    }
+
+    setTriageBusyId(item.id);
+    try {
+      if (action.kind === "complete_priority") {
+        const existing = priorities.find((entry) => entry.id === action.taskId);
+        if (existing) {
+          await togglePriority(existing);
+        } else {
+          setWeek((current) => updateWeekTask(current, action.taskId, (task) => ({ ...task, completed: true })));
+          play("complete");
+          setNotice("Task completed. Nicely done.");
+          if (cloudMode) {
+            const result = await savePriorityCompletion(action.taskId, true);
+            setNotice(result.message);
+            if (!result.ok) {
+              setWeek((current) => updateWeekTask(current, action.taskId, (task) => ({ ...task, completed: false })));
+            }
+          }
+        }
+        return;
+      }
+      if (action.kind === "reschedule_task") {
+        const existingWeekTask = [...week.days.flatMap((day) => day.tasks), ...week.backlog].find((entry) => entry.id === action.taskId);
+        const fallbackPriority = priorities.find((entry) => entry.id === action.taskId);
+        const fallbackDecision = initialSnapshot.prioritization.tasks.find((entry) => entry.id === action.taskId);
+        const task: WeekTask | null = existingWeekTask
+          ?? (fallbackPriority
+            ? { ...fallbackPriority, scheduledFor: week.days.find((day) => day.isToday)?.date ?? null }
+            : fallbackDecision
+              ? {
+                  id: fallbackDecision.id,
+                  title: fallbackDecision.title,
+                  nextAction: fallbackDecision.nextAction,
+                  estimateMinutes: fallbackDecision.estimateMinutes,
+                  energy: fallbackDecision.energy,
+                  completed: false,
+                  scheduledFor: fallbackDecision.scheduledFor,
+                }
+              : null);
+        if (!task) {
+          setNotice("Open Week to reschedule this task.");
+          return;
+        }
+        play("tap");
+        await rescheduleTask(task, action.targetDate);
+        return;
+      }
+      if (action.kind === "dismiss_inbox") {
+        await dismissInbox(action.inboxId);
+        return;
+      }
+      if (action.kind === "log_routine") {
+        await logRoutine(action.routineId, action.outcome);
+        return;
+      }
+      if (action.kind === "complete_milestone") {
+        await toggleMilestone(action.milestoneId, false);
+      }
+    } finally {
+      setTriageBusyId(null);
+    }
   }
 
   async function togglePriority(priority: Priority) {
@@ -220,7 +366,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
       if (!result.ok) return;
       if (result.item) setInboxItems((items) => [result.item as InboxItem, ...items]);
     } else {
-      setCapturedCount((count) => count + 1);
+      setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", version: 1 }, ...items]);
     }
     setCaptureText("");
     setCaptureOpen(false);
@@ -634,31 +780,105 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
           <span><strong>LIFE OS</strong><small>Your calm personal operating system</small></span>
         </a>
         <nav className="desktop-nav" aria-label="Main views">
-          <p className="nav-label">Your day</p>
-          {navigation.map(([label, icon]) => {
-            const viewKey = label.toLowerCase().replace(" ", "-") as SearchDestination;
+          <p className="nav-label">Workspace</p>
+          {PRIMARY_ANCHORS.map((anchor) => {
+            if (anchor.id === "life") {
+              return (
+                <div className="life-nav-group" key={anchor.id}>
+                  <button
+                    className={`nav-item nav-button ${activeAnchor === "life" ? "active" : ""}`}
+                    type="button"
+                    aria-expanded={lifeRailOpen}
+                    aria-controls="life-hub-rail"
+                    onClick={() => selectAnchor("life")}
+                  >
+                    <span className="nav-icon" aria-hidden="true"><LifeOsIcon name={anchor.icon} size={16} /></span>
+                    {anchor.label}
+                    <span className="nav-item-trailing">
+                      {attentionSummary.byAnchor.life > 0 && (
+                        <span
+                          className={`nav-dot ${lifeHasUrgent ? "urgent" : ""}`}
+                          role="img"
+                          aria-label={`${attentionSummary.byAnchor.life} life hub ${attentionSummary.byAnchor.life === 1 ? "item needs" : "items need"} attention`}
+                        />
+                      )}
+                      <svg className={`life-toggle-chevron ${lifeRailOpen ? "open" : ""}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </span>
+                  </button>
+                  <div id="life-hub-rail" className="life-hub-list" hidden={!lifeRailOpen}>
+                    {LIFE_HUB_TABS.map((hub) => {
+                      const hubAttention = attentionSummary.byView[hub.id] ?? 0;
+                      return (
+                        <button
+                          key={hub.id}
+                          type="button"
+                          className={`life-hub-pill ${activeView === hub.id ? "active" : ""}`}
+                          aria-current={activeView === hub.id ? "page" : undefined}
+                          onClick={() => navigateTo(hub.id)}
+                        >
+                          <LifeOsIcon name={hub.icon} size={14} />
+                          <span>{hub.label}</span>
+                          {hubAttention > 0 && (
+                            <span
+                              className="nav-dot"
+                              role="img"
+                              aria-label={`${hub.label} has ${hubAttention} ${hubAttention === 1 ? "item" : "items"} awaiting attention`}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+
+            const isActive = activeAnchor === anchor.id;
             return (
-              <button className={`nav-item nav-button ${activeView === viewKey ? "active" : ""}`} type="button" onClick={() => navigateTo(viewKey)} key={label}>
-                <span className="nav-icon" aria-hidden="true"><LifeOsIcon name={icon} size={16} /></span>
-                {label}
-                {(label === "Today" || label === "Inbox") && (
-                  <span className="nav-count">
-                    {label === "Today" ? priorities.length - completed : cloudMode ? inboxItems.length : initialSnapshot.inboxCount + capturedCount}
+              <button
+                key={anchor.id}
+                className={`nav-item nav-button ${isActive ? "active" : ""}`}
+                type="button"
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => selectAnchor(anchor.id)}
+              >
+                <span className="nav-icon" aria-hidden="true"><LifeOsIcon name={anchor.icon} size={16} /></span>
+                {anchor.label}
+                {anchor.id === "today" && (
+                  <span className="nav-count">{priorities.length - completed}</span>
+                )}
+                {anchor.id === "plan" && (inboxItems.length > 0 || attentionSummary.byAnchor.plan > 0) && (
+                  <span className="nav-item-trailing">
+                    {inboxItems.length > 0 && <span className="nav-count">{inboxItems.length}</span>}
+                    {attentionSummary.byAnchor.plan > 0 && (
+                      <span
+                        className={`nav-dot ${planHasUrgent ? "urgent" : ""}`}
+                        role="img"
+                        aria-label={`${attentionSummary.byAnchor.plan} plan ${attentionSummary.byAnchor.plan === 1 ? "item needs" : "items need"} attention`}
+                      />
+                    )}
+                  </span>
+                )}
+                {anchor.id === "focus" && focusRunning && (
+                  <span className="nav-item-trailing">
+                    <span className="nav-dot focus-live" role="img" aria-label="Focus session active" />
+                  </span>
+                )}
+                {anchor.id === "reflect" && attentionSummary.byAnchor.reflect > 0 && (
+                  <span className="nav-item-trailing">
+                    <span
+                      className="nav-dot soon"
+                      role="img"
+                      aria-label={`${attentionSummary.byAnchor.reflect} reflection ${attentionSummary.byAnchor.reflect === 1 ? "item awaits" : "items await"} attention`}
+                    />
                   </span>
                 )}
               </button>
             );
           })}
-          <p className="nav-label">Life system</p>
-          <button className={`nav-item nav-button ${activeView === "outcomes" ? "active" : ""}`} type="button" onClick={() => navigateTo("outcomes")}><span className="nav-icon"><LifeOsIcon name="outcomes" size={16} /></span>Outcomes</button>
-          <button className={`nav-item nav-button ${activeView === "routines" ? "active" : ""}`} type="button" onClick={() => navigateTo("routines")}><span className="nav-icon"><LifeOsIcon name="routines" size={16} /></span>Routines</button>
-          <button className={`nav-item nav-button ${activeView === "learning" ? "active" : ""}`} type="button" onClick={() => navigateTo("learning")}><span className="nav-icon"><LifeOsIcon name="learning" size={16} /></span>Learning</button>
-          <button className={`nav-item nav-button ${activeView === "reflection" ? "active" : ""}`} type="button" onClick={() => navigateTo("reflection")}><span className="nav-icon"><LifeOsIcon name="journal" size={16} /></span>Daily Journal</button>
-          <button className={`nav-item nav-button ${activeView === "money" ? "active" : ""}`} type="button" onClick={() => navigateTo("money")}><span className="nav-icon"><LifeOsIcon name="money" size={16} /></span>Money</button>
-          <button className={`nav-item nav-button ${activeView === "health" ? "active" : ""}`} type="button" onClick={() => navigateTo("health")}><span className="nav-icon"><LifeOsIcon name="health" size={16} /></span>Health</button>
-          <button className={`nav-item nav-button ${activeView === "lifestyle" ? "active" : ""}`} type="button" onClick={() => navigateTo("lifestyle")}><span className="nav-icon"><LifeOsIcon name="lifestyle" size={16} /></span>Lifestyle</button>
-          <button className="nav-item nav-button" type="button" onClick={() => navigateTo("today")}><span className="nav-icon"><LifeOsIcon name="hubs" size={16} /></span>Eight hubs</button>
-          <a className="nav-item" href="/app/preferences"><span className="nav-icon"><LifeOsIcon name="preferences" size={16} /></span>Preferences</a>
+          <a className="nav-item sidebar-preferences" href="/app/preferences"><span className="nav-icon"><LifeOsIcon name="preferences" size={16} /></span>Preferences</a>
         </nav>
         <div className="sidebar-foot">
           <div className="energy-mini"><span>Today&apos;s capacity</span><strong>{capacity}%</strong></div>
@@ -671,17 +891,75 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
 
       <div className="workspace">
         <header className="topbar">
-          <div><p className="eyebrow">{activeView === "week" || activeView === "review" ? week.label : initialSnapshot.dateLabel}</p><h1>{pageTitle}</h1></div>
+          <div>
+            <p className="eyebrow">
+              {activeView === "week" || activeView === "review"
+                ? week.label
+                : isPlanSubView(activeView)
+                  ? `Plan · ${planViewLabels[activeView]}`
+                  : initialSnapshot.dateLabel}
+            </p>
+            <h1>{pageTitle}</h1>
+          </div>
           <div className="topbar-actions">
             <AppearanceControls />
             <button className="icon-button" type="button" aria-label="Search" onClick={() => { play("modalOpen"); setSearchOpen(true); }}><LifeOsIcon name="search" size={18} /></button>
-            <button className="icon-button notification-button" type="button" aria-label={`Notifications, ${notifications.length} ${notifications.length === 1 ? "item" : "items"} need attention`} onClick={() => { play("modalOpen"); setNotificationOpen(true); }}><LifeOsIcon name="attention" size={18} />{notifications.length > 0 && <span className="notification-count">{notifications.length > 9 ? "9+" : notifications.length}</span>}</button>
+            <button
+              className={`attention-pill ${attentionSummary.topUrgency}`}
+              type="button"
+              aria-label={`Attention center: ${attentionSummary.pillLabel}`}
+              onClick={() => { play("modalOpen"); setNotificationOpen(true); }}
+            >
+              {attentionSummary.topUrgency === "now" ? (
+                <span className="attention-pill-dot" aria-hidden="true" />
+              ) : (
+                <LifeOsIcon name={attentionSummary.topUrgency === "clear" ? "check" : "attention"} size={15} />
+              )}
+              <span className="attention-pill-text">{attentionSummary.pillLabel}</span>
+              {attentionSummary.total > 0 && (
+                <span className="attention-pill-count" aria-hidden="true">
+                  {attentionSummary.total > 9 ? "9+" : attentionSummary.total}
+                </span>
+              )}
+            </button>
             <button className="capture-button" type="button" onClick={() => { play("modalOpen"); setCaptureOpen(true); }}><LifeOsIcon name="plus" size={16} /> <span>Quick capture</span></button>
           </div>
         </header>
 
         <main id="main-content" tabIndex={-1}>
           {notice && <div className="notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message"><LifeOsIcon name="close" size={16} /></button></div>}
+          {activeSubtabs.length > 0 && (
+            <nav
+              className="workspace-subtabs"
+              aria-label={activeAnchor === "plan" ? "Plan views" : activeAnchor === "reflect" ? "Reflect views" : "Life hubs"}
+            >
+              {activeSubtabs.map((tab) => {
+                const viewAttention = attentionSummary.byView[tab.id] ?? 0;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`workspace-subtab ${activeView === tab.id ? "active" : ""}`}
+                    aria-current={activeView === tab.id ? "page" : undefined}
+                    onClick={() => navigateTo(tab.id)}
+                  >
+                    <LifeOsIcon name={tab.icon} size={15} />
+                    <span>{tab.label}</span>
+                    {tab.id === "inbox" && inboxItems.length > 0 && (
+                      <span className="subtab-badge">{inboxItems.length}</span>
+                    )}
+                    {tab.id !== "inbox" && viewAttention > 0 && (
+                      <span
+                        className="nav-dot"
+                        role="img"
+                        aria-label={`${viewAttention} awaiting attention`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
           <ViewTransition viewKey={activeView}>
           {activeView === "today" ? <>
           <section className="today-intro" id="today" aria-labelledby="today-heading">
@@ -723,7 +1001,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
 
           <div className="day-grid">
             <section className="panel" aria-labelledby="schedule-heading">
-              <PanelHeading number="02" title="Shape of the day" detail="Open week →" />
+              <PanelHeading number="02" title="Shape of the day" detail="Open week →" onDetailClick={() => navigateTo("week")} />
               <ol className="timeline">
                 {initialSnapshot.schedule.map((item) => (
                   <li key={item.id}><time>{item.time}</time><span className={`timeline-dot ${item.tone}`} /><span><strong>{item.title}</strong><small>{item.detail}</small></span></li>
@@ -740,39 +1018,231 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
             </section>
           </div>
 
-          <section className="attention-strip" aria-label="Items needing attention">
-            <span className="attention-icon" aria-hidden="true"><LifeOsIcon name="attention" size={16} /></span>
-            <div><strong>{notifications.length ? `${notifications.length} ${notifications.length === 1 ? "thing needs" : "things need"} a decision` : "Your attention list is clear"}</strong><p>{initialSnapshot.dueTodayCount} due today · {initialSnapshot.overdueCount} overdue · {inboxItems.length} waiting in Inbox</p></div>
-            <button className="secondary-button" type="button" onClick={() => { play("modalOpen"); setNotificationOpen(true); }}>Review attention</button>
-          </section>
+          {topAttentionItem && (
+            <section className={`quick-triage-strip ${topAttentionItem.urgency}`} aria-label="Next item needing attention">
+              <div className="quick-triage-copy">
+                <span className="attention-icon" aria-hidden="true"><LifeOsIcon name={topAttentionItem.icon} size={16} /></span>
+                <div>
+                  <p className="section-kicker">{topAttentionItem.urgencyLabel}</p>
+                  <strong>{topAttentionItem.title}</strong>
+                  <p>{topAttentionItem.detail}</p>
+                </div>
+              </div>
+              <div className="quick-triage-controls">
+                <div className="quick-triage-actions">
+                  {topAttentionItem.actions.slice(0, 3).map((action) => (
+                    <button
+                      key={action.id}
+                      className={`triage-btn ${action.tone}`}
+                      type="button"
+                      disabled={triageBusyId === topAttentionItem.id}
+                      onClick={() => void handleTriageAction(topAttentionItem, action)}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="quick-triage-all"
+                  type="button"
+                  onClick={() => { play("modalOpen"); setNotificationOpen(true); }}
+                >
+                  {attentionItems.length > 1 ? `All ${attentionItems.length} →` : "Triage →"}
+                </button>
+              </div>
+            </section>
+          )}
 
           <TodayJournalCard reflection={journalSnapshot} cloudMode={cloudMode} onEntryChange={setJournalTodayOverride} onOpen={(entry) => { setJournalTodayOverride(entry); navigateTo("reflection"); }} />
-
-          <section className="hubs-preview" id="hubs" aria-labelledby="hubs-heading">
-            <div><p className="section-kicker">YOUR LIFE SYSTEM</p><h2 id="hubs-heading">Eight hubs, one calm front door.</h2></div>
-            <div className="hub-row">{hubs.map((hub, index) => <button type="button" onClick={() => hub === "Outcomes" ? navigateTo("outcomes") : hub === "Routines" ? navigateTo("routines") : hub === "Learning" ? navigateTo("learning") : hub === "Reflection" ? navigateTo("reflection") : hub === "Money" ? navigateTo("money") : hub === "Health" ? navigateTo("health") : hub === "Lifestyle" ? navigateTo("lifestyle") : (play("tap"), setNotice(`${hub} is part of your calm front door.`))} key={hub}><b>{String(index + 1).padStart(2, "0")}</b>{hub}</button>)}</div>
-          </section>
           </> : renderSecondaryView()}
           </ViewTransition>
         </main>
 
         <nav className="mobile-nav" aria-label="Mobile navigation">
-          {navigation.map(([label, icon]) => {
-            const viewKey = label.toLowerCase().replace(" ", "-") as SearchDestination;
-            return <button className={activeView === viewKey ? "active" : ""} type="button" onClick={() => navigateTo(viewKey)} key={label}><span><LifeOsIcon name={icon} size={18} /></span>{label}</button>;
-          })}
-          <button className={activeView === "outcomes" ? "active" : ""} type="button" onClick={() => navigateTo("outcomes")}><span><LifeOsIcon name="outcomes" size={18} /></span>Outcomes</button>
-          <button className={activeView === "routines" ? "active" : ""} type="button" onClick={() => navigateTo("routines")}><span><LifeOsIcon name="routines" size={18} /></span>Routines</button>
-          <button className={activeView === "learning" ? "active" : ""} type="button" onClick={() => navigateTo("learning")}><span><LifeOsIcon name="learning" size={18} /></span>Learning</button>
-          <button className={activeView === "reflection" ? "active" : ""} type="button" onClick={() => navigateTo("reflection")}><span><LifeOsIcon name="journal" size={18} /></span>Journal</button>
-          <button className={activeView === "money" ? "active" : ""} type="button" onClick={() => navigateTo("money")}><span><LifeOsIcon name="money" size={18} /></span>Money</button>
-          <button className={activeView === "health" ? "active" : ""} type="button" onClick={() => navigateTo("health")}><span><LifeOsIcon name="health" size={18} /></span>Health</button>
-          <button className={activeView === "lifestyle" ? "active" : ""} type="button" onClick={() => navigateTo("lifestyle")}><span><LifeOsIcon name="lifestyle" size={18} /></span>Lifestyle</button>
-          <button type="button" onClick={() => { play("modalOpen"); setSearchOpen(true); }}><span><LifeOsIcon name="search" size={18} /></span>Search</button>
-          <button type="button" onClick={() => { play("modalOpen"); setNotificationOpen(true); }}><span><LifeOsIcon name="attention" size={18} /></span>Attention{notifications.length > 0 ? ` ${notifications.length}` : ""}</button>
-          <button type="button" onClick={() => { play("modalOpen"); setCaptureOpen(true); }}><span><LifeOsIcon name="plus" size={18} /></span>Capture</button>
-          <a href="/app/preferences"><span><LifeOsIcon name="preferences" size={18} /></span>Preferences</a>
+          <button
+            className={`mobile-dock-item ${activeView === "today" ? "active" : ""}`}
+            type="button"
+            aria-current={activeView === "today" ? "page" : undefined}
+            onClick={() => navigateTo("today")}
+          >
+            <LifeOsIcon name="today" size={20} />
+            <span>Today</span>
+          </button>
+          <button
+            className={`mobile-dock-item ${activeAnchor === "plan" ? "active" : ""}`}
+            type="button"
+            aria-current={activeAnchor === "plan" ? "page" : undefined}
+            onClick={() => selectAnchor("plan")}
+          >
+            <LifeOsIcon name="inbox" size={20} />
+            <span>Plan</span>
+            {(attentionSummary.byAnchor.plan > 0 || inboxItems.length > 0) && (
+              <span
+                className={`mobile-dock-dot ${planHasUrgent ? "urgent" : ""}`}
+                role="img"
+                aria-label="Plan items waiting"
+              />
+            )}
+          </button>
+          <button
+            className="mobile-capture-btn"
+            type="button"
+            aria-label="Quick capture"
+            onClick={() => { play("modalOpen"); setMobileMoreOpen(false); setCaptureOpen(true); }}
+          >
+            <LifeOsIcon name="plus" size={20} />
+            <span>Capture</span>
+          </button>
+          <button
+            className={`mobile-dock-item ${activeView === "focus" ? "active" : ""}`}
+            type="button"
+            aria-current={activeView === "focus" ? "page" : undefined}
+            onClick={() => navigateTo("focus")}
+          >
+            <LifeOsIcon name="focus" size={20} />
+            <span>Focus</span>
+            {focusRunning && (
+              <span className="mobile-dock-dot focus-live" role="img" aria-label="Focus session active" />
+            )}
+          </button>
+          <button
+            className={`mobile-dock-item ${mobileMoreOpen || activeAnchor === "reflect" || activeAnchor === "life" ? "active" : ""}`}
+            type="button"
+            aria-expanded={mobileMoreOpen}
+            aria-controls="mobile-more-sheet"
+            onClick={() => {
+              play(mobileMoreOpen ? "modalClose" : "modalOpen");
+              setMobileMoreOpen((open) => !open);
+            }}
+          >
+            <LifeOsIcon name="hubs" size={20} />
+            <span>More</span>
+            {attentionSummary.byAnchor.reflect + attentionSummary.byAnchor.life > 0 && (
+              <span
+                className={`mobile-dock-dot ${lifeHasUrgent ? "urgent" : ""}`}
+                role="img"
+                aria-label="More views need attention"
+              />
+            )}
+          </button>
         </nav>
+
+        {mobileMoreOpen && (
+          <div
+            className="mobile-more-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.currentTarget === event.target) {
+                play("modalClose");
+                setMobileMoreOpen(false);
+              }
+            }}
+          >
+            <section
+              id="mobile-more-sheet"
+              className="mobile-more-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="mobile-more-heading"
+            >
+              <div className="mobile-sheet-handle" aria-hidden="true" />
+              <div className="mobile-sheet-head">
+                <div>
+                  <p className="section-kicker">WORKSPACE</p>
+                  <h2 id="mobile-more-heading">More</h2>
+                </div>
+                <button
+                  className="modal-close"
+                  type="button"
+                  aria-label="Close more menu"
+                  onClick={() => { play("modalClose"); setMobileMoreOpen(false); }}
+                >
+                  <LifeOsIcon name="close" size={18} />
+                </button>
+              </div>
+
+              <div className="mobile-sheet-section">
+                <p className="mobile-sheet-label">Reflect</p>
+                <div className="mobile-hub-grid">
+                  {REFLECT_SUBTABS.map((tab) => {
+                    const count = attentionSummary.byView[tab.id] ?? 0;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className={`mobile-sheet-tile ${activeView === tab.id ? "active" : ""}`}
+                        onClick={() => navigateTo(tab.id)}
+                      >
+                        <LifeOsIcon name={tab.icon} size={16} />
+                        <span>{tab.label}</span>
+                        {count > 0 && (
+                          <span className="nav-dot" role="img" aria-label={`${count} awaiting attention`} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mobile-sheet-section">
+                <p className="mobile-sheet-label">Life hubs</p>
+                <div className="mobile-hub-grid">
+                  {LIFE_HUB_TABS.map((hub) => {
+                    const count = attentionSummary.byView[hub.id] ?? 0;
+                    return (
+                      <button
+                        key={hub.id}
+                        type="button"
+                        className={`mobile-sheet-tile ${activeView === hub.id ? "active" : ""}`}
+                        onClick={() => navigateTo(hub.id)}
+                      >
+                        <LifeOsIcon name={hub.icon} size={16} />
+                        <span>{hub.label}</span>
+                        {count > 0 && (
+                          <span className="nav-dot" role="img" aria-label={`${count} awaiting attention`} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mobile-sheet-section">
+                <p className="mobile-sheet-label">Quick actions</p>
+                <div className="mobile-sheet-actions">
+                  <button
+                    type="button"
+                    className="mobile-sheet-tile"
+                    onClick={() => { setMobileMoreOpen(false); play("modalOpen"); setSearchOpen(true); }}
+                  >
+                    <LifeOsIcon name="search" size={16} />
+                    <span>Search</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mobile-sheet-tile"
+                    onClick={() => { setMobileMoreOpen(false); play("modalOpen"); setNotificationOpen(true); }}
+                  >
+                    <LifeOsIcon name="attention" size={16} />
+                    <span>Attention ({attentionSummary.total})</span>
+                  </button>
+                  <a className="mobile-sheet-tile" href="/app/preferences" onClick={() => setMobileMoreOpen(false)}>
+                    <LifeOsIcon name="preferences" size={16} />
+                    <span>Preferences</span>
+                  </a>
+                  <button
+                    type="button"
+                    className="mobile-sheet-tile"
+                    onClick={() => { setMobileMoreOpen(false); restartFromNow(); }}
+                  >
+                    <LifeOsIcon name="energy" size={16} />
+                    <span>Fresh start</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
       </div>
 
       <GlobalSearch
@@ -785,10 +1255,17 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
       />
 
       <NotificationCenter
-        notifications={notifications}
+        items={attentionItems}
+        summary={attentionSummary}
         open={notificationOpen}
+        busyId={triageBusyId}
+        snoozedCount={snoozedAttentionIds.length}
         onClose={() => setNotificationOpen(false)}
-        onNavigate={(view) => navigateTo(view)}
+        onAction={(item, action) => void handleTriageAction(item, action)}
+        onRestoreSnoozed={() => {
+          setSnoozedAttentionIds([]);
+          setNotice("Tucked-away reminders are back.");
+        }}
       />
 
       {captureOpen && (
@@ -1222,8 +1699,17 @@ function recalculateWeek(week: WeekSnapshot): WeekSnapshot {
   return { ...week, days: week.days.map((day) => ({ ...day, plannedMinutes: day.tasks.filter((task) => !task.completed).reduce((sum, task) => sum + task.estimateMinutes, 0) })) };
 }
 
-function PanelHeading({ number, title, detail }: { number: string; title: string; detail: string }) {
-  return <div className="panel-heading"><div><span className="panel-number">{number}</span><h3>{title}</h3></div><span className="panel-detail">{detail}</span></div>;
+function PanelHeading({ number, title, detail, onDetailClick }: { number: string; title: string; detail: string; onDetailClick?: () => void }) {
+  return (
+    <div className="panel-heading">
+      <div><span className="panel-number">{number}</span><h3>{title}</h3></div>
+      {onDetailClick ? (
+        <button className="panel-detail text-button" type="button" onClick={onDetailClick}>{detail}</button>
+      ) : (
+        <span className="panel-detail">{detail}</span>
+      )}
+    </div>
+  );
 }
 
 function EnergyTag({ level }: { level: EnergyLevel }) {
