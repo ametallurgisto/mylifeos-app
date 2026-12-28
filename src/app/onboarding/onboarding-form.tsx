@@ -17,7 +17,7 @@ export function OnboardingForm({ defaultName, defaultTimezone }: { defaultName: 
       <section className="onboarding-step">
         <span>02</span><div><p className="section-kicker">PROTECT CAPACITY</p><h2>Plan for a realistic day.</h2><p>This is usable focus time—not every minute you are awake.</p></div>
         <label>Daily planning capacity<select name="dailyCapacityMinutes" defaultValue="360"><option value="180">3 hours — lighter days</option><option value="240">4 hours — gentle structure</option><option value="360">6 hours — balanced</option><option value="480">8 hours — fuller days</option></select></label>
-        <label>Week starts on<select name="weekStartsOn" defaultValue="1"><option value="1">Monday</option><option value="0">Sunday</option><option value="6">Saturday</option></select></label>
+        <label>Week starts on<select name="weekStartsOn" defaultValue="1"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select></label>
       </section>
       <section className="onboarding-step">
         <span>03</span><div><p className="section-kicker">CHOOSE SUPPORT</p><h2>Use guidance without pressure.</h2><p>The planner can reduce decisions and motion when you need it.</p></div>
