@@ -1627,6 +1627,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
                   <button
                     type="button"
                     className="mobile-sheet-tile"
+                    style={{ gridColumn: "1 / -1", justifyContent: "center" }}
                     onClick={openShutdown}
                   >
                     <LifeOsIcon name="moon" size={16} />

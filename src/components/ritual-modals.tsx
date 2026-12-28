@@ -206,7 +206,7 @@ const RATING_SCALE = [1, 2, 3, 4, 5] as const;
 
 export function ShutdownRitualModal(props: ShutdownRitualModalProps) {
   if (!props.open) return null;
-  return <ShutdownRitualBody key={props.existingEntry?.id ?? "new"} {...props} />;
+  return <ShutdownRitualBody {...props} />;
 }
 
 function ShutdownRitualBody({
