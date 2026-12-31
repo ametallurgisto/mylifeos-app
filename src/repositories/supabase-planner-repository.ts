@@ -172,7 +172,7 @@ export class SupabasePlannerRepository implements PlannerRepository {
     const { error: reconcileError } = await this.supabase.rpc("reconcile_focus_session");
     if (reconcileError) throw new Error("Focus session could not be reconciled.");
 
-    const [tasksResult, eventsResult, inboxResult, preferencesResult, dueResult, overdueResult, decisionTasksResult, focusSessionsResult] = await Promise.all([
+    const [tasksResult, eventsResult, initialInboxResult, preferencesResult, dueResult, overdueResult, decisionTasksResult, focusSessionsResult] = await Promise.all([
       this.supabase
         .from("tasks")
         .select("id,title,next_action,estimate_minutes,energy_level,status,scheduled_for,due_at,created_at")
@@ -238,6 +238,19 @@ export class SupabasePlannerRepository implements PlannerRepository {
         .order("started_at", { ascending: false })
         .limit(20),
     ]);
+
+    // Keep /app working cleanly during the window before migration 022 adds inbox_items.source_label.
+    const inboxMissingSourceLabel = initialInboxResult.error?.code === "42703" || Boolean(initialInboxResult.error?.message?.includes("source_label"));
+    const inboxResult = inboxMissingSourceLabel
+      ? await this.supabase
+          .from("inbox_items")
+          .select("id,body,kind,source,created_at,version", { count: "exact" })
+          .eq("account_id", this.profile.accountId)
+          .is("processed_at", null)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .limit(25)
+      : initialInboxResult;
 
     const firstError = [tasksResult, eventsResult, inboxResult, preferencesResult, dueResult, overdueResult, decisionTasksResult, focusSessionsResult].find((result) => result.error)?.error;
     if (firstError) throw new Error("Planner data could not be loaded.");
@@ -665,6 +678,26 @@ export class SupabasePlannerRepository implements PlannerRepository {
       p_goal_id: input.goalId ?? null,
       p_scheduled_for: input.scheduledFor ?? null,
     });
+    if (error && (error.code === "PGRST202" || error.code === "42883" || error.message?.includes("promote_inbox_item_to_scheduled_task"))) {
+      const taskId = await this.processInboxGtd({
+        inboxId: input.inboxId,
+        expectedVersion: Number(item.version),
+        destination: "next_action",
+        title: input.title,
+        nextAction: input.nextAction,
+        context: null,
+        estimateMinutes: input.estimateMinutes,
+        energy: input.energy,
+        projectId: input.projectId ?? null,
+        projectTitle: "",
+        desiredOutcome: "",
+        delegatedTo: "",
+        followUpOn: null,
+        reviewOn: null,
+        referenceBody: "",
+      });
+      return { id: taskId, title: input.title, nextAction: input.nextAction || "Choose the smallest visible next action", estimateMinutes: input.estimateMinutes, energy: input.energy, completed: false };
+    }
     if (error || !data) throw new Error("Inbox item could not be processed.");
     return mapPriority(data as TaskRow);
   }
