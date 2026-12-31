@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildAccountExport } from "@/lib/account-export";
-import { createClient } from "@/lib/supabase/server";
+import { resolveAuthenticatedSupabaseClient } from "@/lib/supabase/bearer";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +17,11 @@ function errorResponse(message: string, status: number) {
   );
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-    const userId = claimsData?.claims?.sub;
-    if (claimsError || typeof userId !== "string") {
-      return errorResponse("Authentication required.", 401);
-    }
+    const auth = await resolveAuthenticatedSupabaseClient(request);
+    if (!auth) return errorResponse("Authentication required.", 401);
+    const { supabase, user: { id: userId } } = auth;
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
