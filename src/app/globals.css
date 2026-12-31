@@ -153,6 +153,12 @@
   --hero-cta-bg: linear-gradient(180deg, #ffffff, #dde4fb);
   --hero-cta-ink: #0a1020;
 
+  /* Sign in with Apple — Apple allows only black or white buttons */
+  --apple-bg: #ffffff;
+  --apple-bg-hover: #e6eaf4;
+  --apple-ink: #000000;
+  --apple-line: rgba(255, 255, 255, .3);
+
   --font-heading: var(--font-display);
   --heading-weight: 660;
   --heading-tracking: -.022em;
@@ -283,6 +289,12 @@
   --hero-cta-bg: linear-gradient(180deg, #f6fffd, #c9f3ea);
   --hero-cta-ink: #042019;
 
+  /* Sign in with Apple — Apple allows only black or white buttons */
+  --apple-bg: #ffffff;
+  --apple-bg-hover: #e6eaf4;
+  --apple-ink: #000000;
+  --apple-line: rgba(255, 255, 255, .3);
+
   --font-heading: var(--font-display);
   --heading-weight: 660;
   --heading-tracking: -.022em;
@@ -412,6 +424,12 @@
   --hero-link: #c6cdfd;
   --hero-cta-bg: linear-gradient(180deg, #ffffff, #f1ede4);
   --hero-cta-ink: #1c2733;
+
+  /* Sign in with Apple — Apple allows only black or white buttons */
+  --apple-bg: #000000;
+  --apple-bg-hover: #2a2c31;
+  --apple-ink: #ffffff;
+  --apple-line: #000000;
 
   --font-heading: var(--font-serif);
   --heading-weight: 700;
@@ -1403,6 +1421,8 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .legal-document h2, .public-copy-card h2 { margin: 0 0 10px; font-size: 24px; }
 .legal-document p, .public-copy-card p { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; line-height: 1.72; }
 .legal-document p:last-child, .public-copy-card p:last-child { margin-bottom: 0; }
+.legal-document ul { display: grid; gap: 7px; margin: 0 0 12px; padding-left: 20px; color: var(--ink-soft); font-size: 13px; line-height: 1.72; }
+.legal-document li strong { color: var(--ink); }
 .public-two-column { display: grid; grid-template-columns: .9fr 1.1fr; gap: 15px; align-items: start; }
 .public-copy-card details { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .public-copy-card details:last-child { border-bottom: 0; }
@@ -1447,6 +1467,10 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .auth-honeypot { position: absolute !important; left: -10000px !important; width: 1px !important; height: 1px !important; overflow: hidden !important; }
 .google-button { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--control-bg); cursor: pointer; color: var(--ink); font-size: 13px; font-weight: 800; }
 .google-button span { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: var(--chip-bg); color: var(--brand-ink); font-weight: 900; }
+.auth-oauth-stack { display: grid; gap: 10px; }
+.apple-button { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--apple-line); border-radius: 12px; background: var(--apple-bg); cursor: pointer; color: var(--apple-ink); font-size: 13px; font-weight: 800; }
+.apple-button svg { flex: 0 0 auto; margin-top: -2px; }
+.auth-account-hint { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; text-wrap: balance; }
 .auth-divider { display: flex; align-items: center; gap: 12px; margin: 23px 0; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: var(--line); content: ""; }
 .auth-form { display: grid; gap: 8px; }
@@ -2168,6 +2192,7 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
   .now-panel .primary-button:hover { box-shadow: 0 14px 34px rgba(0, 0, 0, .34); }
   .primary-button:not(:disabled):active, .capture-button:not(:disabled):active { transform: scale(.972); }
   .icon-button:hover, .modal-close:hover, .sound-toggle-btn:hover, .appearance-trigger:hover, .sound-test-btn:hover, .google-button:hover { border-color: var(--line-strong); background: var(--hover-bg); box-shadow: var(--specular-bright); }
+  .apple-button:not(:disabled):hover { background: var(--apple-bg-hover); }
   .theme-option:not(.selected):hover, .focus-preset-card:not(.selected):hover, .gtd-destinations label:not(.selected):hover, .preferences-choice:hover { border-color: var(--line-strong); background: var(--hover-bg); }
   .sound-chip:not(.selected):hover, .gtd-tabs button:not(.active):hover, .journal-tabs button:not(.active):hover { background: var(--hover-bg); color: var(--ink); }
 

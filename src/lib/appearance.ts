@@ -10,7 +10,7 @@ export const THEME_OPTIONS = [
   {
     id: "obsidian-glass",
     name: "Obsidian Glass",
-    tagline: "iOS 27.3 dark liquid glass",
+    tagline: "Deep nocturnal liquid glass",
     colorScheme: "dark",
     themeColor: "#070b14",
     swatches: ["#070b14", "#7c8cff", "#5eead4"],

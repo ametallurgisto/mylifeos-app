@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AmbientBackdrop } from "@/components/motion-primitives";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { isPublicRegistrationEnabled } from "@/lib/registration";
+import { isAppleAuthEnabled, isPublicRegistrationEnabled } from "@/lib/registration";
 import { getTurnstileSiteKey, isCaptchaRequired } from "@/lib/captcha";
 import { AuthForm } from "./auth-form";
 
@@ -19,6 +19,7 @@ export default function LoginPage() {
       <AuthForm
         configured={isSupabaseConfigured()}
         googleEnabled={process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === "true"}
+        appleEnabled={isAppleAuthEnabled()}
         registrationOpen={isPublicRegistrationEnabled()}
         captchaRequired={isCaptchaRequired()}
         turnstileSiteKey={getTurnstileSiteKey()}
