@@ -81,6 +81,19 @@ export async function signInWithGoogle() {
   redirect(data.url);
 }
 
+export async function signInWithApple() {
+  if (!isSupabaseConfigured()) redirect("/login?error=not-configured");
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "apple",
+    options: { redirectTo: `${getSiteUrl()}/auth/callback?next=/app` },
+  });
+
+  if (error || !data.url) redirect("/login?error=oauth");
+  redirect(data.url);
+}
+
 export async function signOut() {
   if (isSupabaseConfigured()) {
     const supabase = await createClient();
