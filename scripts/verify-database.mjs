@@ -30,6 +30,7 @@ const migrationFiles = [
   "202610040021_public_beta_access.sql",
   "202610040022_capture_api.sql",
   "202610040023_ai_core_v2.sql",
+  "202610040024_ios_foundation.sql",
 ];
 
 const accountScopedTables = [
@@ -49,7 +50,7 @@ const USER_A = "10000000-0000-0000-0000-000000000001";
 const USER_B = "20000000-0000-0000-0000-000000000002";
 const USER_C = "30000000-0000-0000-0000-000000000003";
 const USER_D = "40000000-0000-0000-0000-000000000004";
-const privateRestrictedTables = ["capture_tokens", "capture_account_quotas", "capture_receipts", "ai_write_receipts", "ai_activity_log"];
+const privateRestrictedTables = ["capture_tokens", "capture_account_quotas", "capture_receipts", "ai_write_receipts", "ai_activity_log", "mobile_capture_receipts"];
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -113,6 +114,8 @@ async function verifyCapturePrivileges() {
     assert(await scalar(db, "select relrowsecurity from pg_class where oid = $1::regclass", [qualified]), `No RLS on ${qualified}`);
     assert(await scalar(db, "select not exists (select from pg_policies where schemaname = 'private' and tablename = $1)", [table]),
       `Unexpected policy on ${qualified}`);
+    assert(await scalar(db, `select not exists (select from pg_class c, lateral aclexplode(c.relacl) a
+      where c.oid = $1::regclass and a.grantee = 0)`, [qualified]), `PUBLIC retains privileges on ${qualified}`);
     for (const role of ["anon", "authenticated"]) {
       assert(!(await scalar(db, "select has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')",
         [role, qualified])), `${role} retains privileges on ${qualified}`);
@@ -125,7 +128,8 @@ async function verifyCapturePrivileges() {
     assert(!(await canExecute(role, "private.capture_owner_account_id()")), `${role} can call owner helper`);
   }
   assert(await canExecute("service_role", serviceRpc), "Service cannot call capture");
-  for (const signature of ["create_capture_token(text,text,text)", "list_capture_tokens()", "revoke_capture_token(uuid)",
+  for (const signature of ["capture_inbox_item_v2(text,text,text,text)", "set_routine_reminder_time(uuid,time)",
+    "get_mobile_today_snapshot()", "delete_own_account()", "create_capture_token(text,text,text)", "list_capture_tokens()", "revoke_capture_token(uuid)",
     "promote_inbox_item_to_scheduled_task(uuid,bigint,text,text,integer,text,uuid,uuid,date)"]) {
     assert(!(await canExecute("anon", `public.${signature}`)), `anon can execute ${signature}`);
     assert(await canExecute("authenticated", `public.${signature}`), `Owners cannot execute ${signature}`);
@@ -1039,12 +1043,15 @@ try {
   await asService();
   await capture("Phone C", "Remove this", "delete-key");
   await verifyAiCore(accountC, taskB);
+  await asOwner(USER_C);
+  await db.query("select public.capture_inbox_item_v2('Remove me','ios','delete-key')");
   await db.exec("reset role");
   const captureCounts = new Map();
   for (const table of privateRestrictedTables) {
     assert(await scalar(db, `select exists(select from private.${table} where account_id = $1)`, [accountC]), `Missing ${table} fixture`);
     captureCounts.set(table, await scalar(db, `select count(*) from private.${table} where account_id in ($1,$2)`, [accountA, accountB]));
   }
+  const signupAudit = await scalar(db, "select id from private.access_audit_log where target_user_id=$1 and action='public_signup'", [USER_C]);
   await asOwner(USER_C);
   assert(Boolean(await scalar(db, "select public.delete_own_account()")), "Self-service deletion did not report success");
   await db.exec("reset role");
@@ -1061,6 +1068,16 @@ try {
   assert(Number(await scalar(db, "select count(*) from auth.users where id in ($1, $2)", [USER_A, USER_B])) === 2, "Self-service deletion affected another identity");
   console.log("PASS self-service deletion removes only the authenticated identity and cascades its planner data");
 
+  assert(await scalar(db, "select not exists(select from public.access_grants where email='delete-me@example.test')"),
+    "Deletion retained an active grant");
+  assert(await scalar(db, "select target_email='deleted@redacted.invalid' from private.access_audit_log where id=$1", [signupAudit]),
+    "Deletion did not redact the signup audit");
+  await db.exec("select set_config('request.jwt.claim.sub','',false)");
+  await db.query("insert into auth.users(id,email) values ($1,'delete-me@example.test')", [USER_D]);
+  const accountD = await scalar(db, "select account_id from public.profiles where user_id=$1", [USER_D]);
+  assert(accountD && accountD !== accountC && await scalar(db,
+    "select status='active' from public.access_grants where user_id=$1", [USER_D]), "Fresh signup did not get a new active account");
+  await verifyMobileFoundation(accountD);
   console.log("Database foundation verification complete.");
 } finally {
   await db.close();
@@ -1240,4 +1257,116 @@ async function verifyAiCore(account, foreignTask) {
   await asOwner(USER_B);
   assert(!JSON.stringify(await sql("select public.list_ai_activity()")).includes('"Full"'), "Foreign activity leaked");
   console.log("PASS append-only journal, safe receipts, activity grouping, exhausted quotas and revoked replays");
+}
+
+async function verifyMobileFoundation(account) {
+  const snapshot = () => scalar(db, "select public.get_mobile_today_snapshot()");
+  const mobile = (body, source = "ios", key = "capture-01", label = null) =>
+    scalar(db, "select public.capture_inbox_item_v2($1,$2,$3,$4)", [body, source, key, label]);
+  await db.exec("set role authenticated");
+  await assertSqlState(snapshot, "28000", "Authentication required", "Missing mobile identity");
+  await asOwner(USER_D);
+  const empty = await snapshot();
+  assert(empty.inboxCount === 0 && empty.focus === null && empty.todayReflection === null && !empty.priorities.length,
+    "New identity inherited deleted planner data");
+  const original = await mobile("  Grocery list  ", "ios", " capture-01 ");
+  const replay = await mobile("Grocery list");
+  assert(!original.duplicate && original.item.source === "ios" && original.item.sourceLabel === "iPhone" &&
+    replay.duplicate && replay.item.id === original.item.id && replay.item.body === "Grocery list" &&
+    replay.item.processedAt === null && replay.item.deletedAt === null, "Mobile replay or default label failed");
+  await assertSqlState(() => mobile("Changed"), "23505", "idempotency_conflict", "Changed mobile capture");
+  assert((await mobile("Ask Siri", "ios", null, " Siri ")).item.sourceLabel === "Siri", "Custom label failed");
+  assert((await mobile("Android", "android")).item.sourceLabel === "Android", "Cross-source key leaked");
+  assert((await scalar(db, "select public.capture_inbox_item_v2('Web')")).item.sourceLabel === null, "Web label failed");
+  await assertSqlState(() => mobile("No", "api"), "22023", "invalid_source", "Mobile source");
+  await assertSqlState(() => mobile("   "), "22023", "invalid_body", "Blank body");
+  await assertSqlState(() => mobile("No", "ios", "bad\nkey1"), "22023", "invalid_idempotency_key", "Control key");
+  await assertSqlState(() => mobile("No", "ios", null, "a".repeat(81)), "22023", "invalid_source_label", "Long label");
+  // PostgreSQL rejects the NUL during UTF-8 conversion, before a text RPC can store it.
+  await assertSqlState(() => db.query("select public.capture_inbox_item_v2(convert_from(decode('610062','hex'),'UTF8'),'ios')"),
+    "22021", "invalid byte sequence", "NUL in mobile body");
+  const habit = await scalar(db, "select public.create_routine('Walk','One minute','daily',7)");
+  const remind = (time) => scalar(db, "select (public.set_routine_reminder_time($1,$2)).reminder_time::text", [habit, time]);
+  assert(await remind("08:30") === "08:30:00" && await remind(null) === null, "Reminder set or clear failed");
+  await asOwner(USER_B);
+  const other = await mobile("Other account");
+  assert(!other.duplicate && other.item.id !== original.item.id, "Mobile key crossed accounts");
+  await assertSqlState(() => remind("09:00"), "P0001", "Routine not found", "Foreign reminder");
+  await db.exec("reset role");
+  assert(await scalar(db, `select idempotency_key_hash=$2 and body_hash=$3 from private.mobile_capture_receipts
+    where inbox_item_id=$1`, [original.item.id, hash("capture-01"), hash("Grocery list")]), "Untrimmed or unhashed receipt");
+  console.log("PASS mobile validation, scoped replay, hashed receipts and routine reminders");
+
+  await db.query("update public.preferences set week_starts_on=6, daily_capacity_minutes=180 where account_id=$1", [account]);
+  await db.query("insert into public.goals(account_id,title) values ($1,'Goal')", [account]);
+  await db.query("insert into public.projects(account_id,title) values ($1,'Project')", [account]);
+  await db.query("insert into public.inbox_items(account_id,body) select $1, 'Capture '||n from generate_series(1,8) n", [account]);
+  const priority = await scalar(db, `insert into public.tasks(account_id,title,scheduled_for,priority_rank,estimate_minutes)
+    values ($1,'Linked',current_date,1,55) returning id`, [account]);
+  await db.query(`insert into public.tasks(account_id,title,scheduled_for,status) values
+    ($1,'Done',current_date,'completed'), ($1,'Open',current_date,'open'), ($1,'Carry',current_date-1,'in_progress')`, [account]);
+  await db.query(`insert into public.tasks(account_id,title,gtd_list,delegated_to,waiting_since,follow_up_on)
+    values ($1,'Ask','waiting_for','Sam',current_date-1,current_date)`, [account]);
+  await db.query(`insert into public.calendar_events(account_id,task_id,title,source,starts_at,ends_at,block_type,block_status,timezone)
+    values ($1,$2,'Work','time_block',current_date + time '09:00',current_date + time '09:30','focus','planned','UTC'),
+      ($1,null,'Skipped','time_block',current_date + time '10:00',current_date + time '11:00','focus','skipped','UTC')`, [account, priority]);
+  await db.query(`insert into public.focus_sessions(account_id,task_id,task_title,label,planned_seconds,remaining_seconds,
+    started_at,last_resumed_at,ends_at) values ($1,$2,'Linked','Focus',300,300,now()-interval '6 min',now()-interval '6 min',now()-interval '1 min')`,
+  [account, priority]);
+  await asOwner(USER_D);
+  await remind("07:45");
+  await db.query("select public.log_routine($1,current_date,'minimum',null)", [habit]);
+  await db.query(`select public.save_daily_reflection(current_date,'secret body',4,3,'secret win','secret challenge')`);
+  const data = await snapshot();
+  assert(data.priorities.length === 3 && data.priorities[0].id === priority &&
+    data.priorities.some((t) => t.status === "completed") && data.carriedOver[0]?.title === "Carry" &&
+    data.followUpsDue[0]?.title === "Ask", "Mobile task projection failed");
+  assert(data.todayBlocks.length === 1 && data.todayBlocks[0].taskId === priority &&
+    data.capacity.planned === 55 && data.capacity.remaining === 125, "Blocks counted skipped or duplicate work");
+  assert(data.focus.status === "completed" && data.focus.minutesLeft === 0 &&
+    await scalar(db, "select status='running' from public.focus_sessions where id=$1", [data.focus.id]), "Mobile focus mutated or stale");
+  assert(data.routinesToday[0]?.todayOutcome === "minimum" && data.routinesToday[0].reminderTime === "07:45:00",
+    "Missing mobile routine information");
+  assert(data.todayReflection.hasContent && data.todayReflection.energyRating === 3 && data.todayReflection.moodRating === 4 &&
+    Object.keys(data.todayReflection).sort().join() === "energyRating,entryDate,hasContent,id,mode,moodRating,updatedAt,version" &&
+    !JSON.stringify(data).includes("secret"), "Journal text leaked or metadata lost");
+  const signals = data.livingSignals;
+  assert(signals.routinesTotal === 1 && signals.routinesDone === 1 && signals.activeGoalsCount === 1 &&
+    signals.activeProjectsCount === 1 && signals.waitingCount === 1 && signals.inboxCount === 12 &&
+    data.inboxCount === 12 && data.recentInbox.length === 10, "Mobile counts or inbox limit failed");
+  assert(data.sources.join() === "life_os" && data.timezone === "UTC" && data.preferences.weekStartsOn === 6 &&
+    new Date(data.bookableFrom).getUTCDay() === 6 && data.bookableFrom <= data.today && data.today <= data.bookableTo &&
+    Date.parse(data.bookableTo) - Date.parse(data.bookableFrom) === 6 * 86400000, "Mobile local week failed");
+  console.log("PASS compact Today, deduplicated capacity, read-only focus expiry, signals and journal privacy");
+
+  await db.exec("reset role");
+  await db.query("insert into public.account_members(account_id,user_id,role) values ($1,$2,'member')", [account, USER_B]);
+  await asOwner(USER_D);
+  await assertSqlState(() => db.query("select public.delete_own_account()"), "P0001",
+    "Shared accounts require support-assisted deletion", "Shared planner deletion");
+  await db.exec("reset role");
+  await db.query("delete from public.account_members where account_id=$1 and user_id=$2", [account, USER_B]);
+  for (const status of ["paused", "revoked"]) {
+    await db.exec("reset role");
+    await db.query("update public.access_grants set status=$1 where user_id=$2", [status, USER_D]);
+    await asOwner(USER_D);
+    await assertSqlState(snapshot, "42501", "Account access is not active", status + " Today");
+    await assertSqlState(() => mobile("Grocery list"), "P0001", "Active authentication", status + " replay");
+  }
+  assert(await scalar(db, "select public.delete_own_account()"), "Revoked owner could not delete");
+  await db.exec("reset role; select set_config('request.jwt.claim.sub','',false)");
+  assert(await scalar(db, `select not exists(select from auth.users where id=$1) and not exists(select from public.accounts where id=$2)
+    and not exists(select from public.tasks where account_id=$2) and not exists(select from public.habits where account_id=$2)
+    and exists(select from public.access_grants where email='delete-me@example.test' and status='revoked' and user_id is null)`,
+  [USER_D, account]), "Revoked deletion retained data or removed the ban");
+  await assertSqlState(() => db.query("insert into auth.users(id,email) values ($1,'delete-me@example.test')", [USER_C]),
+    "P0001", "Account access is not active", "Banned signup after deletion");
+  await db.query("insert into auth.users(id,email) values ($1,'paused-delete@example.test')", [USER_C]);
+  await db.query("update public.access_grants set status='paused' where user_id=$1", [USER_C]);
+  await asOwner(USER_C);
+  assert(await scalar(db, "select public.delete_own_account()"), "Paused owner could not delete");
+  await db.exec("reset role");
+  assert(await scalar(db, "select not exists(select from public.access_grants where email='paused-delete@example.test')"),
+    "Paused account deletion retained its grant");
+  console.log("PASS shared account guard, active re-registration, paused deletion and revoked ban preservation");
 }

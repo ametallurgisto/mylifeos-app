@@ -1,0 +1,772 @@
+{
+  "today": "2026-12-31",
+  "smartCapture": [
+    {
+      "input": "  prepare API notes tomorrow 45 min #high  ",
+      "currency": "EGP",
+      "expected": {
+        "raw": "  prepare API notes tomorrow 45 min #high  ",
+        "kind": "task",
+        "cleanTitle": "Prepare API notes",
+        "estimateMinutes": 45,
+        "energy": "High",
+        "targetDate": "2027-01-01",
+        "targetDateLabel": "Tomorrow",
+        "amount": null,
+        "currency": "EGP",
+        "quantity": "",
+        "url": "",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Task · Tomorrow",
+            "tone": "brand"
+          },
+          {
+            "id": "duration",
+            "label": "45 min",
+            "tone": "neutral"
+          },
+          {
+            "id": "energy",
+            "label": "High energy",
+            "tone": "teal"
+          }
+        ]
+      }
+    },
+    {
+      "input": "call Sam on Thursday",
+      "currency": "EGP",
+      "expected": {
+        "raw": "call Sam on Thursday",
+        "kind": "task",
+        "cleanTitle": "Call Sam",
+        "estimateMinutes": 25,
+        "energy": "Medium",
+        "targetDate": "2027-01-07",
+        "targetDateLabel": "Thursday",
+        "amount": null,
+        "currency": "EGP",
+        "quantity": "",
+        "url": "",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Task · Thursday",
+            "tone": "brand"
+          }
+        ]
+      }
+    },
+    {
+      "input": "buy 2 bags spinach",
+      "currency": "EGP",
+      "expected": {
+        "raw": "buy 2 bags spinach",
+        "kind": "shopping",
+        "cleanTitle": "Spinach",
+        "estimateMinutes": 25,
+        "energy": "Medium",
+        "targetDate": null,
+        "targetDateLabel": null,
+        "amount": null,
+        "currency": "EGP",
+        "quantity": "2 bags",
+        "url": "",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Shopping · 2 bags",
+            "tone": "teal"
+          }
+        ]
+      }
+    },
+    {
+      "input": "spent EGP 250 on taxi",
+      "currency": "EGP",
+      "expected": {
+        "raw": "spent EGP 250 on taxi",
+        "kind": "expense",
+        "cleanTitle": "Taxi",
+        "estimateMinutes": 25,
+        "energy": "Medium",
+        "targetDate": null,
+        "targetDateLabel": null,
+        "amount": 250,
+        "currency": "EGP",
+        "quantity": "",
+        "url": "",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Expense · EGP 250",
+            "tone": "amber"
+          }
+        ]
+      }
+    },
+    {
+      "input": "earned 1,200.25 USD from work",
+      "currency": "EGP",
+      "expected": {
+        "raw": "earned 1,200.25 USD from work",
+        "kind": "income",
+        "cleanTitle": "Work",
+        "estimateMinutes": 25,
+        "energy": "Medium",
+        "targetDate": null,
+        "targetDateLabel": null,
+        "amount": 1200.25,
+        "currency": "USD",
+        "quantity": "",
+        "url": "",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Income · $1200.25",
+            "tone": "teal"
+          }
+        ]
+      }
+    },
+    {
+      "input": "read https://example.org/guide",
+      "currency": "EGP",
+      "expected": {
+        "raw": "read https://example.org/guide",
+        "kind": "learning",
+        "cleanTitle": "Read https://example.org/guide",
+        "estimateMinutes": 25,
+        "energy": "Medium",
+        "targetDate": null,
+        "targetDateLabel": null,
+        "amount": null,
+        "currency": "EGP",
+        "quantity": "",
+        "url": "https://example.org/guide",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Learning · Link",
+            "tone": "violet"
+          }
+        ]
+      }
+    },
+    {
+      "input": "فكرة جديدة",
+      "currency": "EGP",
+      "expected": {
+        "raw": "فكرة جديدة",
+        "kind": "inbox",
+        "cleanTitle": "فكرة جديدة",
+        "estimateMinutes": 25,
+        "energy": "Medium",
+        "targetDate": null,
+        "targetDateLabel": null,
+        "amount": null,
+        "currency": "EGP",
+        "quantity": "",
+        "url": "",
+        "chips": [
+          {
+            "id": "intent",
+            "label": "Inbox capture",
+            "tone": "neutral"
+          }
+        ]
+      }
+    }
+  ],
+  "attention": {
+    "input": {
+      "priorities": [
+        {
+          "id": "a",
+          "title": "Write",
+          "nextAction": "Draft notes",
+          "estimateMinutes": 50,
+          "energy": "High",
+          "completed": false
+        },
+        {
+          "id": "b",
+          "title": "Call",
+          "nextAction": "Open contacts",
+          "estimateMinutes": 10,
+          "energy": "Low",
+          "completed": false
+        },
+        {
+          "id": "c",
+          "title": "Review",
+          "nextAction": "Read notes",
+          "estimateMinutes": 20,
+          "energy": "Medium",
+          "completed": true
+        }
+      ],
+      "overdueCount": 1,
+      "dueTodayCount": 1,
+      "prioritization": {
+        "tasks": [
+          {
+            "id": "a",
+            "title": "Write",
+            "dueAt": "2026-12-30T12:00:00Z"
+          }
+        ]
+      },
+      "reflection": {
+        "today": "2026-12-31"
+      },
+      "week": {
+        "days": [],
+        "backlog": []
+      },
+      "review": {
+        "completed": false
+      },
+      "routines": {
+        "today": "2026-12-31",
+        "routines": [
+          {
+            "id": "walk",
+            "title": "Walk",
+            "minimumVersion": "One minute",
+            "logs": []
+          }
+        ]
+      },
+      "inboxItems": [
+        {
+          "id": "idea",
+          "body": "Sketch layout"
+        }
+      ],
+      "outcomes": {
+        "goals": []
+      },
+      "gtd": {
+        "waitingFor": [],
+        "projects": []
+      },
+      "money": {
+        "subscriptions": [],
+        "safeToSpend": 0
+      }
+    },
+    "expected": {
+      "tomorrow": "2027-01-01",
+      "items": [
+        {
+          "id": "overdue:a",
+          "category": "task_overdue",
+          "icon": "attention",
+          "view": "week",
+          "urgency": "now",
+          "title": "Write",
+          "detail": "Due 2026-12-30. Choose a next step when you’re ready.",
+          "actions": [
+            {
+              "id": "overdue:a:done",
+              "kind": "complete_priority",
+              "label": "Done",
+              "tone": "primary",
+              "taskId": "a",
+              "title": "Write"
+            },
+            {
+              "id": "overdue:a:tomorrow",
+              "kind": "reschedule_task",
+              "label": "Tomorrow",
+              "tone": "subtle",
+              "taskId": "a",
+              "targetDate": "2027-01-01"
+            },
+            {
+              "id": "overdue:a:focus",
+              "kind": "start_focus",
+              "label": "Focus",
+              "tone": "subtle",
+              "taskId": "a"
+            },
+            {
+              "id": "overdue:a:snooze",
+              "kind": "snooze",
+              "label": "Later",
+              "tone": "calm",
+              "itemId": "overdue:a"
+            }
+          ],
+          "anchor": "plan",
+          "urgencyLabel": "Needs attention"
+        },
+        {
+          "id": "due:b",
+          "category": "task_due",
+          "icon": "today",
+          "view": "today",
+          "urgency": "now",
+          "title": "Call",
+          "detail": "Open contacts",
+          "actions": [
+            {
+              "id": "due:b:done",
+              "kind": "complete_priority",
+              "label": "Done",
+              "tone": "primary",
+              "taskId": "b",
+              "title": "Call"
+            },
+            {
+              "id": "due:b:tomorrow",
+              "kind": "reschedule_task",
+              "label": "Tomorrow",
+              "tone": "subtle",
+              "taskId": "b",
+              "targetDate": "2027-01-01"
+            },
+            {
+              "id": "due:b:focus",
+              "kind": "start_focus",
+              "label": "Focus",
+              "tone": "subtle",
+              "taskId": "b"
+            }
+          ],
+          "anchor": "today",
+          "urgencyLabel": "Needs attention"
+        },
+        {
+          "id": "inbox:idea",
+          "category": "inbox",
+          "icon": "inbox",
+          "view": "inbox",
+          "urgency": "gentle",
+          "title": "Sketch layout",
+          "detail": "Choose where this capture belongs.",
+          "actions": [
+            {
+              "id": "inbox:idea:promote",
+              "kind": "promote_inbox",
+              "label": "Add to Today",
+              "tone": "primary",
+              "inboxId": "idea",
+              "body": "Sketch layout"
+            },
+            {
+              "id": "inbox:idea:dismiss",
+              "kind": "dismiss_inbox",
+              "label": "Let it go",
+              "tone": "calm",
+              "inboxId": "idea"
+            },
+            {
+              "id": "inbox:idea:open-gtd",
+              "kind": "navigate",
+              "label": "Clarify",
+              "tone": "subtle",
+              "view": "gtd"
+            }
+          ],
+          "anchor": "plan",
+          "urgencyLabel": "Gentle reminder"
+        },
+        {
+          "id": "routine:walk",
+          "category": "routine",
+          "icon": "routines",
+          "view": "routines",
+          "urgency": "gentle",
+          "title": "Walk",
+          "detail": "Minimum: One minute",
+          "actions": [
+            {
+              "id": "routine:walk:full",
+              "kind": "log_routine",
+              "label": "Full",
+              "tone": "primary",
+              "routineId": "walk",
+              "outcome": "complete"
+            },
+            {
+              "id": "routine:walk:minimum",
+              "kind": "log_routine",
+              "label": "Minimum",
+              "tone": "subtle",
+              "routineId": "walk",
+              "outcome": "minimum"
+            },
+            {
+              "id": "routine:walk:rest",
+              "kind": "log_routine",
+              "label": "Rest",
+              "tone": "calm",
+              "routineId": "walk",
+              "outcome": "intentional_skip"
+            }
+          ],
+          "anchor": "life",
+          "urgencyLabel": "Gentle reminder"
+        }
+      ],
+      "summary": {
+        "total": 4,
+        "nowCount": 2,
+        "soonCount": 0,
+        "gentleCount": 2,
+        "byView": {
+          "week": 1,
+          "today": 1,
+          "inbox": 1,
+          "routines": 1
+        },
+        "byAnchor": {
+          "today": 1,
+          "plan": 2,
+          "focus": 0,
+          "reflect": 0,
+          "life": 1
+        },
+        "topUrgency": "now",
+        "pillLabel": "2 need attention"
+      }
+    }
+  },
+  "dailyIntelligence": {
+    "freshStart": [
+      {
+        "remainingMinutes": 0,
+        "expected": {
+          "remainingMinutes": 0,
+          "keepIds": [
+            "b"
+          ],
+          "moveIds": [
+            "a"
+          ],
+          "keptMinutes": 10,
+          "movedMinutes": 50
+        }
+      },
+      {
+        "remainingMinutes": 30,
+        "expected": {
+          "remainingMinutes": 30,
+          "keepIds": [
+            "b"
+          ],
+          "moveIds": [
+            "a"
+          ],
+          "keptMinutes": 10,
+          "movedMinutes": 50
+        }
+      },
+      {
+        "remainingMinutes": 60,
+        "expected": {
+          "remainingMinutes": 60,
+          "keepIds": [
+            "b",
+            "a"
+          ],
+          "moveIds": [],
+          "keptMinutes": 60,
+          "movedMinutes": 0
+        }
+      }
+    ],
+    "priorities": [
+      {
+        "id": "a",
+        "title": "Write",
+        "nextAction": "Draft notes",
+        "estimateMinutes": 50,
+        "energy": "High",
+        "completed": false
+      },
+      {
+        "id": "b",
+        "title": "Call",
+        "nextAction": "Open contacts",
+        "estimateMinutes": 10,
+        "energy": "Low",
+        "completed": false
+      },
+      {
+        "id": "c",
+        "title": "Review",
+        "nextAction": "Read notes",
+        "estimateMinutes": 20,
+        "energy": "Medium",
+        "completed": true
+      }
+    ],
+    "energy": [
+      {
+        "input": {
+          "health": {
+            "metrics": [
+              {
+                "name": "Sleep",
+                "entries": [
+                  {
+                    "measuredAt": "2026-12-31T07:00:00.000Z",
+                    "numericValue": 5
+                  }
+                ]
+              }
+            ]
+          },
+          "reflection": {
+            "today": "2026-12-31",
+            "todayEntry": {
+              "energyRating": 5
+            },
+            "recentEntries": []
+          }
+        },
+        "expected": {
+          "mode": "low",
+          "reason": "Based on 5h sleep & 5/5 reflection energy"
+        }
+      },
+      {
+        "input": {
+          "health": {
+            "metrics": [
+              {
+                "name": "Sleep",
+                "entries": [
+                  {
+                    "measuredAt": "2026-12-31T07:00:00.000Z",
+                    "numericValue": 7
+                  }
+                ]
+              }
+            ]
+          },
+          "reflection": {
+            "today": "2026-12-31",
+            "todayEntry": {
+              "energyRating": 3
+            },
+            "recentEntries": []
+          }
+        },
+        "expected": {
+          "mode": "steady",
+          "reason": "Based on 7h sleep & 3/5 reflection energy"
+        }
+      },
+      {
+        "input": {
+          "health": {
+            "metrics": [
+              {
+                "name": "Sleep",
+                "entries": [
+                  {
+                    "measuredAt": "2026-12-31T07:00:00.000Z",
+                    "numericValue": 8
+                  }
+                ]
+              }
+            ]
+          },
+          "reflection": {
+            "today": "2026-12-31",
+            "todayEntry": {
+              "energyRating": 4
+            },
+            "recentEntries": []
+          }
+        },
+        "expected": {
+          "mode": "peak",
+          "reason": "Based on 8h sleep & 4/5 reflection energy"
+        }
+      }
+    ]
+  },
+  "focusSession": {
+    "durations": [
+      {
+        "preset": "just_start",
+        "customMinutes": null,
+        "expected": 300
+      },
+      {
+        "preset": "classic",
+        "customMinutes": null,
+        "expected": 1500
+      },
+      {
+        "preset": "deep",
+        "customMinutes": null,
+        "expected": 3000
+      },
+      {
+        "preset": "custom",
+        "customMinutes": 37,
+        "expected": 2220
+      }
+    ],
+    "session": {
+      "id": "s",
+      "taskId": "a",
+      "taskTitle": "Write",
+      "label": "Classic focus",
+      "status": "running",
+      "version": 1,
+      "plannedSeconds": 1500,
+      "remainingSeconds": 1500,
+      "focusedSeconds": 0,
+      "endReason": null,
+      "interruptionCount": 0,
+      "startedAt": "2026-12-31T09:00:00.000Z",
+      "lastResumedAt": "2026-12-31T09:00:00.000Z",
+      "endsAt": "2026-12-31T09:25:00.000Z",
+      "pausedAt": null,
+      "completedAt": null
+    },
+    "transitions": [
+      {
+        "type": "pause",
+        "now": "2026-12-31T09:10:00.000Z",
+        "remainingBefore": 900,
+        "expected": {
+          "id": "s",
+          "taskId": "a",
+          "taskTitle": "Write",
+          "label": "Classic focus",
+          "status": "paused",
+          "version": 2,
+          "plannedSeconds": 1500,
+          "remainingSeconds": 900,
+          "focusedSeconds": 600,
+          "endReason": null,
+          "interruptionCount": 0,
+          "startedAt": "2026-12-31T09:00:00.000Z",
+          "lastResumedAt": null,
+          "endsAt": null,
+          "pausedAt": "2026-12-31T09:10:00.000Z",
+          "completedAt": null
+        }
+      },
+      {
+        "type": "resume",
+        "now": "2026-12-31T09:15:00.000Z",
+        "remainingBefore": 900,
+        "expected": {
+          "id": "s",
+          "taskId": "a",
+          "taskTitle": "Write",
+          "label": "Classic focus",
+          "status": "running",
+          "version": 3,
+          "plannedSeconds": 1500,
+          "remainingSeconds": 900,
+          "focusedSeconds": 600,
+          "endReason": null,
+          "interruptionCount": 0,
+          "startedAt": "2026-12-31T09:00:00.000Z",
+          "lastResumedAt": "2026-12-31T09:15:00.000Z",
+          "endsAt": "2026-12-31T09:30:00.000Z",
+          "pausedAt": null,
+          "completedAt": null
+        }
+      },
+      {
+        "type": "reconcile",
+        "now": "2026-12-31T09:30:00.000Z",
+        "remainingBefore": 0,
+        "expected": {
+          "id": "s",
+          "taskId": "a",
+          "taskTitle": "Write",
+          "label": "Classic focus",
+          "status": "completed",
+          "version": 4,
+          "plannedSeconds": 1500,
+          "remainingSeconds": 0,
+          "focusedSeconds": 1500,
+          "endReason": "timer_elapsed",
+          "interruptionCount": 0,
+          "startedAt": "2026-12-31T09:00:00.000Z",
+          "lastResumedAt": null,
+          "endsAt": null,
+          "pausedAt": null,
+          "completedAt": "2026-12-31T09:30:00.000Z"
+        }
+      }
+    ]
+  },
+  "timeBlocking": {
+    "blocks": [
+      {
+        "id": "work",
+        "taskId": "a",
+        "startsAt": "2026-12-31T09:00:00.000Z",
+        "endsAt": "2026-12-31T09:25:00.000Z",
+        "status": "planned"
+      },
+      {
+        "id": "released",
+        "taskId": null,
+        "startsAt": "2026-12-31T09:20:00.000Z",
+        "endsAt": "2026-12-31T10:00:00.000Z",
+        "status": "released"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "a",
+        "title": "Write",
+        "nextAction": "Draft notes",
+        "estimateMinutes": 50,
+        "energy": "High",
+        "completed": false
+      },
+      {
+        "id": "b",
+        "title": "Call",
+        "nextAction": "Open contacts",
+        "estimateMinutes": 10,
+        "energy": "Low",
+        "completed": false
+      },
+      {
+        "id": "c",
+        "title": "Review",
+        "nextAction": "Read notes",
+        "estimateMinutes": 20,
+        "energy": "Medium",
+        "completed": true
+      }
+    ],
+    "scheduledMinutes": 35,
+    "durationMinutes": [
+      25,
+      40
+    ],
+    "conflicts": [
+      {
+        "startsAt": "2026-12-31T09:20:00.000Z",
+        "endsAt": "2026-12-31T09:30:00.000Z",
+        "expectedIds": [
+          "work"
+        ]
+      },
+      {
+        "startsAt": "2026-12-31T09:25:00.000Z",
+        "endsAt": "2026-12-31T09:40:00.000Z",
+        "expectedIds": []
+      }
+    ]
+  }
+}
