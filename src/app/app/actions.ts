@@ -39,6 +39,7 @@ const taskSchema = z.object({
   inboxId: z.string().uuid().optional(),
   projectId: z.string().uuid().optional(),
   goalId: z.string().uuid().optional(),
+  scheduledFor: z.union([z.iso.date(), z.null()]).optional(),
 });
 const inboxIdSchema = z.string().uuid();
 const gtdContextSchema = z.enum(["office","home","computer","phone","errands","meetings","anywhere"]);
@@ -360,7 +361,14 @@ export async function saveTodayTask(input: unknown) {
       ? await repository.processInboxToToday({ ...parsed.data, inboxId: parsed.data.inboxId })
       : await repository.createTodayTask(parsed.data);
     revalidatePath("/app");
-    return { ok: true, message: parsed.data.inboxId ? "Moved from Inbox to Today." : "Added to Today.", task, inboxId: parsed.data.inboxId };
+    return {
+      ok: true,
+      message: parsed.data.inboxId
+        ? (parsed.data.scheduledFor ? "Scheduled from Inbox." : "Moved from Inbox to Today.")
+        : "Added to Today.",
+      task,
+      inboxId: parsed.data.inboxId,
+    };
   } catch {
     return { ok: false, message: "The task was not saved. Please try again." };
   }

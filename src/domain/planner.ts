@@ -28,6 +28,9 @@ export type InboxItem = {
   body: string;
   kind: string;
   createdAt: string;
+  createdAtIso?: string;
+  source?: string;
+  sourceLabel?: string | null;
   version: number;
 };
 
@@ -39,6 +42,7 @@ export type CreateTaskInput = {
   inboxId?: string;
   projectId?: string;
   goalId?: string;
+  scheduledFor?: string | null;
 };
 
 export type OutcomeMilestone = {
@@ -387,6 +391,7 @@ export type CompleteReviewInput = {
 
 export type PlannerSnapshot = {
   userName: string;
+  timezone?: string;
   guidedMode: boolean;
   reducedMotion: boolean;
   dateLabel: string;

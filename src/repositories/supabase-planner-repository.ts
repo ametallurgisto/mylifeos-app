@@ -67,6 +67,8 @@ type InboxRow = {
   id: string;
   body: string;
   kind: string;
+  source?: string | null;
+  source_label?: string | null;
   created_at: string;
   version: number;
 };
@@ -192,7 +194,7 @@ export class SupabasePlannerRepository implements PlannerRepository {
         .limit(100),
       this.supabase
         .from("inbox_items")
-        .select("id,body,kind,created_at,version", { count: "exact" })
+        .select("id,body,kind,source,source_label,created_at,version", { count: "exact" })
         .eq("account_id", this.profile.accountId)
         .is("processed_at", null)
         .is("deleted_at", null)
@@ -513,6 +515,7 @@ export class SupabasePlannerRepository implements PlannerRepository {
 
     return {
       userName: this.profile.userName,
+      timezone: this.profile.timezone,
       guidedMode: preferencesResult.data?.guided_mode ?? true,
       reducedMotion: preferencesResult.data?.reduced_motion ?? false,
       dateLabel: new Intl.DateTimeFormat(this.profile.locale || "en", { weekday: "long", day: "numeric", month: "long", timeZone: this.profile.timezone }).format(new Date()),
@@ -649,10 +652,21 @@ export class SupabasePlannerRepository implements PlannerRepository {
   }
 
   async processInboxToToday(input: CreateTaskInput & { inboxId: string }): Promise<Priority> {
-    const {data:item,error:itemError}=await this.supabase.from("inbox_items").select("version").eq("account_id",this.profile.accountId).eq("id",input.inboxId).single();
-    if(itemError||!item) throw new Error("Inbox item could not be processed.");
-    const taskId=await this.processInboxGtd({inboxId:input.inboxId,expectedVersion:Number(item.version),destination:"next_action",title:input.title,nextAction:input.nextAction,context:null,estimateMinutes:input.estimateMinutes,energy:input.energy,projectId:input.projectId??null,projectTitle:"",desiredOutcome:"",delegatedTo:"",followUpOn:null,reviewOn:null,referenceBody:""});
-    return { id: taskId, title: input.title, nextAction: input.nextAction || "Choose the smallest visible next action", estimateMinutes: input.estimateMinutes, energy: input.energy, completed: false };
+    const { data: item, error: itemError } = await this.supabase.from("inbox_items").select("version").eq("account_id", this.profile.accountId).eq("id", input.inboxId).single();
+    if (itemError || !item) throw new Error("Inbox item could not be processed.");
+    const { data, error } = await this.supabase.rpc("promote_inbox_item_to_scheduled_task", {
+      p_inbox_id: input.inboxId,
+      p_expected_version: Number(item.version),
+      p_title: input.title,
+      p_next_action: input.nextAction || "Choose the smallest visible next action",
+      p_estimate_minutes: input.estimateMinutes,
+      p_energy_level: input.energy.toLowerCase(),
+      p_project_id: input.projectId ?? null,
+      p_goal_id: input.goalId ?? null,
+      p_scheduled_for: input.scheduledFor ?? null,
+    });
+    if (error || !data) throw new Error("Inbox item could not be processed.");
+    return mapPriority(data as TaskRow);
   }
 
   async dismissInboxItem(id: string): Promise<void> {
@@ -1054,6 +1068,9 @@ function mapInboxItem(item: InboxRow): InboxItem {
       Math.max(-7, Math.min(0, Math.round((new Date(item.created_at).getTime() - Date.now()) / 86400000))),
       "day",
     ),
+    createdAtIso: item.created_at,
+    source: item.source ?? undefined,
+    sourceLabel: item.source_label ?? null,
     version: Number(item.version ?? 1),
   };
 }

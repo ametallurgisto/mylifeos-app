@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { EnergyLevel, HealthMetric, HealthMetricValueType, HealthSnapshot, InboxItem, LearningItem, LearningItemType, LearningSnapshot, LearningStatus, LifestyleSnapshot, MoneyDirection, MoneySnapshot, OutcomeProject, OutcomesSnapshot, PlannerSnapshot, Priority, ReflectionEntry, ReviewSnapshot, RoutineOutcome, RoutinesSnapshot, ShoppingItem, WatchItem, WatchMediaType, WatchStatus, WeekSnapshot, WeekTask } from "@/domain/planner";
 import { buildAttentionItems, getTomorrowDate, summarizeAttention, type AttentionItem, type TriageAction } from "@/domain/attention";
 import { buildEnergyAdaptation, buildLivingSignals, buildShutdownSummary, type DayEnergyMode } from "@/domain/daily-intelligence";
-import { parseSmartCapture } from "@/domain/smart-capture";
+import { parseSmartCapture, suggestInboxRouting } from "@/domain/smart-capture";
 import { LIFE_HUB_TABS, PRIMARY_ANCHORS, REFLECT_SUBTABS, getAnchorForView, getSubtabsForAnchor, isLifeHubView, isPlanSubView, isReflectSubView, resolveAnchorTargetView, type AppView, type LifeHubView, type PlanSubView, type PrimaryAnchor, type ReflectSubView } from "@/domain/navigation";
 import { captureInboxItem, completeWeeklyReview, createHealthMetric, createLearningItem, createMoneyBudget, createMoneySubscription, createMoneyTransaction, createOutcome, createRecipe, createRoutine, createShoppingItem, createWatchItem, dismissInboxItem, logHealthMetric, logWorkout, rescheduleWeekTask, saveDailyReflection, saveLearningNote, saveLearningProgress, saveMilestoneCompletion, savePriorityCompletion, saveRoutineLog, saveTodayTask, setShoppingPurchased, updateWatchStatus } from "@/app/app/actions";
 import { createClient } from "@/lib/supabase/client";
@@ -48,6 +48,10 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const [priorities, setPriorities] = useState(initialSnapshot.priorities);
   const [week, setWeek] = useState(initialSnapshot.week);
   const [inboxItems, setInboxItems] = useState(initialSnapshot.inboxItems);
+  const [inboxCount, setInboxCount] = useState(initialSnapshot.inboxCount);
+  const lastFocusRefreshRef = useRef(0);
+  const plannerTimezone = initialSnapshot.timezone ?? "UTC";
+  const plannerCurrency = initialSnapshot.money.currency || "USD";
   const gtdInitial=useMemo(()=>({...initialSnapshot.gtd,inbox:inboxItems}),[initialSnapshot.gtd,inboxItems]);
   const gtdRevision=useMemo(()=>cloudMode?[
     ...gtdInitial.inbox.map((item)=>`${item.id}:${item.version}`),
@@ -72,6 +76,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const [taskNextAction, setTaskNextAction] = useState("");
   const [taskEstimate, setTaskEstimate] = useState(25);
   const [taskEnergy, setTaskEnergy] = useState<EnergyLevel>("Medium");
+  const [taskScheduledFor, setTaskScheduledFor] = useState("");
   const [sourceInboxId, setSourceInboxId] = useState<string | undefined>();
   const [sourceProject, setSourceProject] = useState<OutcomeProject | undefined>();
   const [sourceGoalId, setSourceGoalId] = useState<string | undefined>();
@@ -148,7 +153,50 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const [journalTodayOverride, setJournalTodayOverride] = useState<ReflectionEntry | null>(null);
   const journalSnapshot = useMemo(() => ({ ...initialSnapshot.reflection, todayEntry: journalTodayOverride ?? initialSnapshot.reflection.todayEntry }), [initialSnapshot.reflection, journalTodayOverride]);
 
-  const searchSnapshot = useMemo(() => ({ ...initialSnapshot, priorities, inboxItems, week }), [initialSnapshot, inboxItems, priorities, week]);
+  const searchSnapshot = useMemo(() => ({ ...initialSnapshot, priorities, inboxItems, inboxCount, week }), [initialSnapshot, inboxCount, inboxItems, priorities, week]);
+
+  const [syncedSnapshot, setSyncedSnapshot] = useState({
+    priorities: initialSnapshot.priorities,
+    week: initialSnapshot.week,
+    inboxItems: initialSnapshot.inboxItems,
+    inboxCount: initialSnapshot.inboxCount,
+  });
+  if (
+    cloudMode && (
+      syncedSnapshot.priorities !== initialSnapshot.priorities
+      || syncedSnapshot.week !== initialSnapshot.week
+      || syncedSnapshot.inboxItems !== initialSnapshot.inboxItems
+      || syncedSnapshot.inboxCount !== initialSnapshot.inboxCount
+    )
+  ) {
+    setSyncedSnapshot({
+      priorities: initialSnapshot.priorities,
+      week: initialSnapshot.week,
+      inboxItems: initialSnapshot.inboxItems,
+      inboxCount: initialSnapshot.inboxCount,
+    });
+    setPriorities(initialSnapshot.priorities);
+    setWeek(initialSnapshot.week);
+    setInboxItems(initialSnapshot.inboxItems);
+    setInboxCount(initialSnapshot.inboxCount);
+  }
+
+  useEffect(() => {
+    if (!cloudMode) return;
+    const refreshIfStale = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 15_000) return;
+      lastFocusRefreshRef.current = now;
+      router.refresh();
+    };
+    window.addEventListener("focus", refreshIfStale);
+    document.addEventListener("visibilitychange", refreshIfStale);
+    return () => {
+      window.removeEventListener("focus", refreshIfStale);
+      document.removeEventListener("visibilitychange", refreshIfStale);
+    };
+  }, [cloudMode, router]);
   const tomorrowDate = useMemo(() => getTomorrowDate(searchSnapshot), [searchSnapshot]);
   const energyAdaptation = useMemo(
     () => buildEnergyAdaptation(searchSnapshot, priorities, selectedEnergyMode),
@@ -420,10 +468,14 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
       const result = await captureInboxItem(text);
       setNotice(result.message);
       if (!result.ok) return false;
-      if (result.item) setInboxItems((items) => [result.item as InboxItem, ...items]);
+      if (result.item) {
+        setInboxItems((items) => [result.item as InboxItem, ...items]);
+        setInboxCount((count) => count + 1);
+      }
       return true;
     }
-    setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", version: 1 }, ...items]);
+    setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", createdAtIso: new Date().toISOString(), version: 1 }, ...items]);
+    setInboxCount((count) => count + 1);
     setNotice("Parked safely in Inbox without breaking focus.");
     return true;
   }
@@ -693,9 +745,13 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
         const result = await captureInboxItem(text);
         setNotice(result.message);
         if (!result.ok) return;
-        if (result.item) setInboxItems((items) => [result.item as InboxItem, ...items]);
+        if (result.item) {
+          setInboxItems((items) => [result.item as InboxItem, ...items]);
+          setInboxCount((count) => count + 1);
+        }
       } else {
-        setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", version: 1 }, ...items]);
+        setInboxItems((items) => [{ id: `preview-inbox-${Date.now()}`, body: text, kind: "capture", createdAt: "Just now", createdAtIso: new Date().toISOString(), version: 1 }, ...items]);
+        setInboxCount((count) => count + 1);
         setNotice("Captured safely. You can decide what it means later.");
       }
       setCaptureText("");
@@ -707,42 +763,62 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   }
 
   function openTaskComposer(item?: InboxItem, context?: { project: OutcomeProject; goalId: string }) {
+    const today = week.days.find((day) => day.isToday)?.date ?? initialSnapshot.reflection.today;
+    const suggestion = item
+      ? suggestInboxRouting(item.body, item.createdAtIso ?? new Date().toISOString(), plannerTimezone, plannerCurrency)
+      : null;
     setSourceInboxId(item?.id);
     setSourceProject(context?.project);
     setSourceGoalId(context?.goalId);
-    setTaskTitle(item?.body ?? (context ? `Next step: ${context.project.title}` : ""));
+    setTaskTitle(suggestion?.title || item?.body.slice(0, 180) || (context ? `Next step: ${context.project.title}` : ""));
     setTaskNextAction(context?.project.desiredOutcome ?? "");
-    setTaskEstimate(25);
-    setTaskEnergy("Medium");
+    setTaskEstimate(suggestion?.estimateMinutes ?? 25);
+    setTaskEnergy(suggestion?.energy ?? "Medium");
+    setTaskScheduledFor(suggestion?.targetDate ?? today);
     setTaskOpen(true);
   }
 
   async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!taskTitle.trim() || !taskNextAction.trim() || saving) return;
+    const today = week.days.find((day) => day.isToday)?.date ?? initialSnapshot.reflection.today;
+    const targetDate = sourceInboxId && taskScheduledFor ? taskScheduledFor : today;
     if (!cloudMode) {
       const task: Priority = { id: `preview-task-${Date.now()}`, title: taskTitle.trim(), nextAction: taskNextAction.trim(), estimateMinutes: taskEstimate, energy: taskEnergy, completed: false };
-      setPriorities((items) => [...items, task]);
-      const today = week.days.find((day) => day.isToday)?.date ?? null;
-      setWeek((current) => addTaskToWeek(current, { ...task, scheduledFor: today }));
-      if (sourceInboxId) setInboxItems((items) => items.filter((item) => item.id !== sourceInboxId));
-      setTaskOpen(false); setActiveView("today");
+      if (targetDate === today) setPriorities((items) => [...items, task]);
+      setWeek((current) => addTaskToWeek(current, { ...task, scheduledFor: targetDate }));
+      if (sourceInboxId) {
+        setInboxItems((items) => items.filter((item) => item.id !== sourceInboxId));
+        setInboxCount((count) => Math.max(0, count - 1));
+      }
+      setTaskOpen(false); setActiveView(targetDate === today ? "today" : "week");
       play("primary");
       setNotice("Added in this preview. Cloud data was not changed.");
       return;
     }
     setSaving(true);
-    const result = await saveTodayTask({ title: taskTitle, nextAction: taskNextAction, estimateMinutes: taskEstimate, energy: taskEnergy, inboxId: sourceInboxId, projectId: sourceProject?.id, goalId: sourceGoalId });
+    const result = await saveTodayTask({
+      title: taskTitle,
+      nextAction: taskNextAction,
+      estimateMinutes: taskEstimate,
+      energy: taskEnergy,
+      inboxId: sourceInboxId,
+      projectId: sourceProject?.id,
+      goalId: sourceGoalId,
+      scheduledFor: sourceInboxId ? targetDate : undefined,
+    });
     setSaving(false);
     setNotice(result.message);
     if (!result.ok || !result.task) return;
-    setPriorities((items) => [...items, result.task as Priority]);
-    const today = week.days.find((day) => day.isToday)?.date ?? null;
-    setWeek((current) => addTaskToWeek(current, { ...(result.task as Priority), scheduledFor: today }));
-    if (sourceInboxId) setInboxItems((items) => items.filter((item) => item.id !== sourceInboxId));
+    if (targetDate === today) setPriorities((items) => [...items, result.task as Priority]);
+    setWeek((current) => addTaskToWeek(current, { ...(result.task as Priority), scheduledFor: targetDate }));
+    if (sourceInboxId) {
+      setInboxItems((items) => items.filter((item) => item.id !== sourceInboxId));
+      setInboxCount((count) => Math.max(0, count - 1));
+    }
     setTaskOpen(false);
     play("primary");
-    setActiveView("today");
+    setActiveView(targetDate === today ? "today" : "week");
     router.refresh();
   }
 
@@ -997,6 +1073,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     play("toggleOff");
     if (!cloudMode) {
       setInboxItems((items) => items.filter((item) => item.id !== id));
+      setInboxCount((count) => Math.max(0, count - 1));
       setNotice("Removed from the preview Inbox. Cloud data was not changed.");
       return;
     }
@@ -1004,7 +1081,10 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
     const result = await dismissInboxItem(id);
     setSaving(false);
     setNotice(result.message);
-    if (result.ok) setInboxItems((items) => items.filter((item) => item.id !== id));
+    if (result.ok) {
+      setInboxItems((items) => items.filter((item) => item.id !== id));
+      setInboxCount((count) => Math.max(0, count - 1));
+    }
   }
 
   async function rescheduleTask(task: WeekTask, scheduledFor: string | null) {
@@ -1084,8 +1164,8 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   }[activeView];
 
   function renderSecondaryView() {
-    if (activeView === "inbox") return <InboxView items={inboxItems} saving={saving} onCreateTask={(item) => openTaskComposer(item)} onDismiss={(id) => void dismissInbox(id)} />;
-    if (activeView === "gtd") return <GtdWorkspace key={gtdRevision} initial={gtdInitial} cloudMode={cloudMode} onNotice={setNotice} onInboxProcessed={(id)=>setInboxItems((items)=>items.filter((item)=>item.id!==id))} />;
+    if (activeView === "inbox") return <InboxView items={inboxItems} count={inboxCount} timezone={plannerTimezone} currency={plannerCurrency} saving={saving} onCreateTask={(item) => openTaskComposer(item)} onDismiss={(id) => void dismissInbox(id)} />;
+    if (activeView === "gtd") return <GtdWorkspace key={gtdRevision} initial={gtdInitial} timezone={plannerTimezone} currency={plannerCurrency} cloudMode={cloudMode} onNotice={setNotice} onInboxProcessed={(id)=>{setInboxItems((items)=>items.filter((item)=>item.id!==id));setInboxCount((count)=>Math.max(0,count-1));}} />;
     if (activeView === "prioritize") return <PrioritizeView initial={initialSnapshot.prioritization} cloudMode={cloudMode} onNotice={setNotice} onStartFocus={(taskId) => { setFocusTaskId(taskId); setActiveView("focus"); }} />;
     if (activeView === "focus") return <FocusSessionView focus={initialSnapshot.focus} tasks={initialSnapshot.prioritization.tasks} preselectedTaskId={focusTaskId} cloudMode={cloudMode} recommendedPreset={energyAdaptation.recommendedPreset} onParkThought={parkFocusThought} onNotice={setNotice} onReturnToday={() => setActiveView("today")} />;
     if (activeView === "time-blocks") return <TimeBlockingView initial={initialSnapshot.timeBlocking} tasks={initialSnapshot.prioritization.tasks} cloudMode={cloudMode} onNotice={setNotice} onStartFocus={(taskId) => { setFocusTaskId(taskId); setActiveView("focus"); }} />;
@@ -1180,9 +1260,9 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
                 {anchor.id === "today" && (
                   <span className="nav-count">{priorities.length - completed}</span>
                 )}
-                {anchor.id === "plan" && (inboxItems.length > 0 || attentionSummary.byAnchor.plan > 0) && (
+                {anchor.id === "plan" && (inboxCount > 0 || attentionSummary.byAnchor.plan > 0) && (
                   <span className="nav-item-trailing">
-                    {inboxItems.length > 0 && <span className="nav-count">{inboxItems.length}</span>}
+                    {inboxCount > 0 && <span className="nav-count">{inboxCount}</span>}
                     {attentionSummary.byAnchor.plan > 0 && (
                       <span
                         className={`nav-dot ${planHasUrgent ? "urgent" : ""}`}
@@ -1279,8 +1359,8 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
                   >
                     <LifeOsIcon name={tab.icon} size={15} />
                     <span>{tab.label}</span>
-                    {tab.id === "inbox" && inboxItems.length > 0 && (
-                      <span className="subtab-badge">{inboxItems.length}</span>
+                    {tab.id === "inbox" && inboxCount > 0 && (
+                      <span className="subtab-badge">{inboxCount}</span>
                     )}
                     {tab.id !== "inbox" && viewAttention > 0 && (
                       <span
@@ -1462,7 +1542,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
           >
             <LifeOsIcon name="inbox" size={20} />
             <span>Plan</span>
-            {(attentionSummary.byAnchor.plan > 0 || inboxItems.length > 0) && (
+            {(attentionSummary.byAnchor.plan > 0 || inboxCount > 0) && (
               <span
                 className={`mobile-dock-dot ${planHasUrgent ? "urgent" : ""}`}
                 role="img"
@@ -1762,8 +1842,12 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
             <form onSubmit={submitTask}>
               <label htmlFor="task-title">Task</label><input id="task-title" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} required maxLength={180} />
               <label htmlFor="task-next">Smallest next action</label><input id="task-next" value={taskNextAction} onChange={(event) => setTaskNextAction(event.target.value)} required maxLength={500} placeholder="Open the document and write one sentence" />
-              <div className="task-fields"><label>Time<select value={taskEstimate} onChange={(event) => setTaskEstimate(Number(event.target.value))}><option value="5">5 min</option><option value="15">15 min</option><option value="25">25 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label><label>Energy<select value={taskEnergy} onChange={(event) => setTaskEnergy(event.target.value as EnergyLevel)}><option>Low</option><option>Medium</option><option>High</option></select></label></div>
-              <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setTaskOpen(false)}>Cancel</button><button className="primary-button compact" type="submit" disabled={saving}>{saving ? "Saving…" : "Add to Today"}</button></div>
+              <div className="task-fields">
+                <label>Time<select value={taskEstimate} onChange={(event) => setTaskEstimate(Number(event.target.value))}>{![5, 15, 25, 45, 60].includes(taskEstimate) && <option value={taskEstimate}>{taskEstimate} min</option>}<option value="5">5 min</option><option value="15">15 min</option><option value="25">25 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+                <label>Energy<select value={taskEnergy} onChange={(event) => setTaskEnergy(event.target.value as EnergyLevel)}><option>Low</option><option>Medium</option><option>High</option></select></label>
+                {sourceInboxId && <label>Schedule for<input type="date" value={taskScheduledFor} onChange={(event) => setTaskScheduledFor(event.target.value)} /></label>}
+              </div>
+              <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setTaskOpen(false)}>Cancel</button><button className="primary-button compact" type="submit" disabled={saving}>{saving ? "Saving…" : sourceInboxId && taskScheduledFor && taskScheduledFor !== (week.days.find((day) => day.isToday)?.date ?? initialSnapshot.reflection.today) ? "Schedule task" : "Add to Today"}</button></div>
             </form>
           </section>
         </div>
@@ -2062,8 +2146,48 @@ function learningTypeLabel(type: LearningItemType) {
   return { book: "Book", course: "Course", podcast: "Podcast", article: "Article", video: "Video", other: "Resource" }[type];
 }
 
-function InboxView({ items, saving, onCreateTask, onDismiss }: { items: InboxItem[]; saving: boolean; onCreateTask: (item: InboxItem) => void; onDismiss: (id: string) => void }) {
-  return <section className="inbox-view" aria-labelledby="inbox-heading"><div className="inbox-hero"><div><p className="section-kicker">INBOX</p><h2 id="inbox-heading">Decide, don&apos;t reorganize.</h2><p>Turn one thought into a next action, or let it go.</p></div><span>{items.length} waiting</span></div>{items.length ? <div className="inbox-list">{items.map((item) => <article className="inbox-card" key={item.id}><div><span>{item.kind}</span><h3>{item.body}</h3><p>{item.createdAt}</p></div><div className="inbox-actions"><button className="primary-button compact" type="button" disabled={saving} onClick={() => onCreateTask(item)}>Make today&apos;s task</button><button className="text-button" type="button" disabled={saving} onClick={() => onDismiss(item.id)}>Let it go</button></div></article>)}</div> : <div className="inbox-empty"><span>✓</span><h3>Your mind has room again.</h3><p>Capture anything that pulls at your attention. You can decide what it means later.</p></div>}</section>;
+function InboxView({ items, count, timezone, currency, saving, onCreateTask, onDismiss }: { items: InboxItem[]; count: number; timezone: string; currency: string; saving: boolean; onCreateTask: (item: InboxItem) => void; onDismiss: (id: string) => void }) {
+  return (
+    <section className="inbox-view" aria-labelledby="inbox-heading">
+      <div className="inbox-hero">
+        <div><p className="section-kicker">INBOX</p><h2 id="inbox-heading">Decide, don&apos;t reorganize.</h2><p>Turn one thought into a next action, or let it go.</p></div>
+        <span>{count} waiting</span>
+      </div>
+      {items.length ? (
+        <div className="inbox-list">
+          {items.map((item) => {
+            const suggestion = suggestInboxRouting(item.body, item.createdAtIso ?? new Date().toISOString(), timezone, currency);
+            const showSuggestion = suggestion.kind !== "inbox" || suggestion.chips.length > 1;
+            return (
+              <article className="inbox-card" key={item.id}>
+                <div>
+                  <div className="inbox-card-meta">
+                    <span>{item.kind}</span>
+                    {item.source === "api" && <span className="inbox-source-chip">{item.sourceLabel || "API"}</span>}
+                  </div>
+                  <h3>{item.body}</h3>
+                  <p>{item.createdAt}</p>
+                  {showSuggestion && (
+                    <div className="inbox-suggestion-row" aria-label="Suggested routing">
+                      {suggestion.chips.map((chip) => (
+                        <span key={chip.id} className={`capture-chip ${chip.tone}`}>{chip.label}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="inbox-actions">
+                  <button className="primary-button compact" type="button" disabled={saving} onClick={() => onCreateTask(item)}>Make today&apos;s task</button>
+                  <button className="text-button" type="button" disabled={saving} onClick={() => onDismiss(item.id)}>Let it go</button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="inbox-empty"><span>✓</span><h3>Your mind has room again.</h3><p>Capture anything that pulls at your attention. You can decide what it means later.</p></div>
+      )}
+    </section>
+  );
 }
 
 function WeekView({ week, saving, onMove }: { week: WeekSnapshot; saving: boolean; onMove: (task: WeekTask, date: string | null) => void }) {

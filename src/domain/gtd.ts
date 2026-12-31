@@ -1,3 +1,5 @@
+import type { InboxItem } from "./planner.ts";
+
 export type GtdList = "next_action" | "waiting_for" | "someday";
 export type GtdContext = "office" | "home" | "computer" | "phone" | "errands" | "meetings" | "anywhere";
 
@@ -19,7 +21,7 @@ export type GtdTask = {
 export type GtdProject = { id: string; title: string; desiredOutcome: string; openNextActions: number; needsNextAction: boolean };
 export type GtdReference = { id: string; title: string; body: string; updatedAt: string };
 export type GtdSnapshot = {
-  inbox: Array<{ id: string; body: string; kind: string; createdAt: string; version: number }>;
+  inbox: InboxItem[];
   nextActions: GtdTask[];
   waitingFor: GtdTask[];
   someday: GtdTask[];
