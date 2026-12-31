@@ -13,7 +13,7 @@ export function DataControls({ accountEmail }: { accountEmail: string }) {
     <>
       <section className="preferences-card data-controls-card" id="privacy-and-data" aria-labelledby="privacy-data-heading">
         <div className="preferences-card-heading">
-          <span aria-hidden="true">05</span>
+          <span aria-hidden="true">06</span>
           <div><p className="section-kicker">PRIVACY &amp; DATA</p><h2 id="privacy-data-heading">Keep control of what is yours.</h2><p>Download a readable account archive, get help privately, or review how LIFE OS handles your data.</p></div>
         </div>
         <div className="data-action-grid">
@@ -25,7 +25,7 @@ export function DataControls({ accountEmail }: { accountEmail: string }) {
 
       <section className="preferences-card danger-card" aria-labelledby="delete-account-heading">
         <div className="preferences-card-heading">
-          <span aria-hidden="true">06</span>
+          <span aria-hidden="true">07</span>
           <div><p className="section-kicker">DANGER ZONE</p><h2 id="delete-account-heading">Delete this LIFE OS account.</h2><p>This immediately removes your sign-in identity and all planner records. It cannot be undone.</p></div>
         </div>
         <div className="danger-export-reminder" role="note"><strong>Download first if you may need anything later.</strong><span>Your export link is directly above. Deleted data cannot be recovered through LIFE OS.</span></div>

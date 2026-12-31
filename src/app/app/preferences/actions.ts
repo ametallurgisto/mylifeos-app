@@ -1,9 +1,11 @@
 "use server";
 
+import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getAuthenticatedPlannerContext } from "@/lib/planner-data";
+import { createAdminAuthClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export type PreferencesState = {
@@ -12,6 +14,23 @@ export type PreferencesState = {
 };
 
 export type DeleteAccountState = PreferencesState;
+
+export type CaptureTokenSummary = {
+  id: string;
+  label: string;
+  tokenPrefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+};
+
+export type CreateCaptureTokenState = {
+  status: "idle" | "success" | "error";
+  message: string;
+  createdToken?: string;
+  createdLabel?: string;
+  createdId?: string;
+};
 
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 const preferencesSchema = z.object({
@@ -45,6 +64,16 @@ const deleteAccountSchema = z.object({
   phrase: z.literal("DELETE MY LIFE OS DATA"),
   acknowledged: z.literal("on"),
 });
+
+const captureTokenSchema = z.object({
+  label: z.string().trim().min(1, "Give this token a short name, like iPhone Shortcut.").max(80, "Keep the token name to 80 characters or fewer."),
+});
+const captureTokenPattern = /^los_cap_[A-Za-z0-9_-]{43}$/;
+const testCaptureBody = "Test capture from LIFE OS preferences — safe to let go";
+
+function sha256Hex(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
 
 export async function savePreferences(_state: PreferencesState, formData: FormData): Promise<PreferencesState> {
   const parsed = preferencesSchema.safeParse({
@@ -131,4 +160,106 @@ export async function deleteOwnAccount(
 
   await supabase.auth.signOut().catch(() => undefined);
   redirect("/?account=deleted");
+}
+
+export async function createCaptureToken(
+  _state: CreateCaptureTokenState,
+  formData: FormData,
+): Promise<CreateCaptureTokenState> {
+  const parsed = captureTokenSchema.safeParse({ label: formData.get("label") });
+  if (!parsed.success) {
+    return { status: "error", message: parsed.error.issues[0]?.message ?? "Check the token name and try again." };
+  }
+
+  try {
+    const { supabase } = await getAuthenticatedPlannerContext();
+    // The plaintext is returned to its owner once. Only the prefix and hash leave this function otherwise.
+    const token = `los_cap_${randomBytes(32).toString("base64url")}`;
+    const { data, error } = await supabase.rpc("create_capture_token", {
+      p_label: parsed.data.label,
+      p_token_prefix: token.slice(0, 16),
+      p_token_hash: sha256Hex(token),
+    });
+    if (error?.message?.includes("token_limit_reached") || error?.code === "54000") {
+      return { status: "error", message: "You can keep up to 10 active capture tokens. Revoke an unused one first." };
+    }
+    if (error) return { status: "error", message: "The token could not be created yet. Please try again." };
+
+    const createdId: string | undefined = Array.isArray(data) ? data[0]?.id : data?.id;
+    revalidatePath("/app/preferences");
+    return {
+      status: "success",
+      message: "Capture token created. Copy it now—you will not see it again.",
+      createdToken: token,
+      createdLabel: parsed.data.label,
+      createdId,
+    };
+  } catch {
+    return { status: "error", message: "The connection was interrupted. Check your token list, then try again." };
+  }
+}
+
+export async function revokeCaptureToken(tokenId: string): Promise<{ ok: boolean; message: string }> {
+  const parsed = z.uuid().safeParse(tokenId);
+  if (!parsed.success) return { ok: false, message: "That token could not be found. Refresh the page and try again." };
+
+  try {
+    const { supabase } = await getAuthenticatedPlannerContext();
+    const { error } = await supabase.rpc("revoke_capture_token", { p_id: parsed.data });
+    if (error?.message?.includes("token_not_found")) {
+      return { ok: false, message: "That token is already revoked or no longer exists. Refresh the page to see the latest list." };
+    }
+    if (error) return { ok: false, message: "The token could not be revoked, so it may still work. Please try again." };
+
+    revalidatePath("/app/preferences");
+    return { ok: true, message: "Token revoked. Requests using it will be rejected immediately." };
+  } catch {
+    return { ok: false, message: "The connection was interrupted, so the token may still work. Please try again." };
+  }
+}
+
+export async function sendTestCapture(token: string): Promise<{ ok: boolean; message: string }> {
+  if (typeof token !== "string" || !captureTokenPattern.test(token)) {
+    return { ok: false, message: "That does not look like a complete capture token." };
+  }
+
+  try {
+    await getAuthenticatedPlannerContext();
+  } catch {
+    return { ok: false, message: "Your session could not be confirmed. Sign in again, then retry the test." };
+  }
+
+  let admin: ReturnType<typeof createAdminAuthClient>;
+  try {
+    admin = createAdminAuthClient();
+  } catch {
+    return { ok: false, message: "The Capture API is not configured on this server yet. Your token is saved and will work once it is." };
+  }
+
+  try {
+    const { error } = await admin.rpc("capture_inbox_item_for_token", {
+      p_token_hash: sha256Hex(token),
+      p_body: testCaptureBody,
+      p_body_hash: sha256Hex(testCaptureBody),
+      p_dedupe_key_hash: null,
+    });
+    if (error) {
+      const reason = error.message ?? "";
+      if (reason.includes("invalid_token") || error.code === "28000") {
+        return { ok: false, message: "This token has been revoked. Create a new one to keep capturing." };
+      }
+      if (reason.includes("daily_limit_exceeded")) {
+        return { ok: false, message: "Today's capture limit has been reached. Try again tomorrow." };
+      }
+      if (reason.includes("rate_limited") || error.code === "54000") {
+        return { ok: false, message: "Too many captures in a short time. Wait a minute, then try again." };
+      }
+      return { ok: false, message: "The test capture could not be delivered. Please try again." };
+    }
+
+    revalidatePath("/app");
+    return { ok: true, message: "Test capture delivered to your Inbox." };
+  } catch {
+    return { ok: false, message: "The connection was interrupted. Check your Inbox before sending another test." };
+  }
 }

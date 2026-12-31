@@ -6,7 +6,8 @@
    3. Views                 every colour below resolves to a token from 1–2
    4. Shared components     ambient backdrop, glass, appearance, icons, motion,
                             navigation, attention triage, mobile dock and sheet,
-                            energy dial, signals, smart capture, commands, rituals
+                            energy dial, signals, smart capture, commands, rituals,
+                            capture tokens and sources
    5. Accessibility         reduced motion / transparency, higher contrast
 
    Rule of thumb: never write a literal colour outside section 1. Text that sits
@@ -424,6 +425,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
   --font-serif: "New York", "Iowan Old Style", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
   --glass-blur: blur(28px) saturate(185%);
   --glass-blur-soft: blur(16px) saturate(165%);
@@ -2503,6 +2505,84 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
   .living-signals { grid-template-columns: 1fr; }
 }
 
+/* 4k. Capture tokens (Preferences) and capture sources (Inbox, Clarify) ---- */
+.capture-tokens-section { margin-top: 14px; }
+.capture-tokens-card { min-width: 0; }
+.capture-tokens-card > * + * { margin-top: 18px; }
+.capture-tokens-card > .preferences-card-heading { margin-bottom: 0; }
+.capture-tokens-card > div:empty { display: none; }
+.capture-tokens-card h3 { margin-bottom: 0; font-size: 16px; }
+.capture-tokens-card code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.capture-tokens-create { display: grid; gap: 8px; }
+.capture-tokens-create > label { color: var(--ink-soft); font-size: 12px; font-weight: 800; }
+.capture-tokens-create-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.capture-tokens-create-row input { width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: 11px; background: var(--field-bg); color: var(--ink); font-size: 13px; }
+
+/* Shown once: amber says "act now", without the alarm of red. */
+.capture-tokens-reveal { display: grid; min-width: 0; gap: 12px; padding: 18px; border: 1px solid var(--amber-line); border-radius: 16px; background: var(--amber-wash); box-shadow: var(--tile-shadow); animation: capture-token-reveal 320ms var(--ease-spring); }
+@keyframes capture-token-reveal { from { opacity: 0; transform: translateY(6px); } }
+.capture-tokens-reveal h3 { overflow-wrap: anywhere; }
+.capture-tokens-reveal > p { margin: 0; color: var(--amber-ink); font-size: 13px; font-weight: 650; }
+.capture-tokens-secret { width: 100%; min-width: 0; min-height: 48px; padding: 0 13px; border: 1px solid var(--field-line); border-radius: 11px; background: var(--field-bg); box-shadow: var(--field-shadow); color: var(--ink); font-family: var(--font-mono); font-size: 13px; text-overflow: ellipsis; }
+.capture-tokens-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.capture-tokens-actions small, .capture-tokens-copy-note { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.capture-tokens-copy-note { flex-basis: 100%; color: var(--ink-soft); }
+.capture-tokens-status { margin: 0; padding: 10px 13px; border: 1px solid var(--line); border-radius: 11px; font-size: 12px; font-weight: 650; }
+.capture-tokens-status.success { border-color: var(--teal-line); background: var(--teal-tint); color: var(--teal-ink); }
+.capture-tokens-status.error { border-color: var(--red-line); background: var(--red-tint); color: var(--red-ink); }
+
+.capture-tokens-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.capture-tokens-count { font-variant-numeric: tabular-nums; }
+.capture-tokens-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.capture-tokens-list-head + div + .capture-tokens-list, .capture-tokens-list-head + div + .capture-tokens-empty { margin-top: 10px; }
+.capture-tokens-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); }
+.capture-tokens-row.confirming { border-color: var(--red-line); background: var(--red-wash); }
+.capture-tokens-row.revoked { background: var(--surface-soft); }
+.capture-tokens-row-copy { min-width: 0; flex: 1 1 180px; }
+.capture-tokens-row-copy strong { display: block; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+.capture-tokens-row-copy p { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.capture-tokens-row.revoked strong { color: var(--muted); }
+.capture-tokens-row > .capture-tokens-status { flex-basis: 100%; }
+.capture-tokens-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.capture-tokens-confirm p { margin: 0 4px 0 0; color: var(--red-ink); font-size: 12px; }
+.capture-tokens-danger-button { min-height: 42px; padding: 0 15px; border: 1px solid var(--red-line); border-radius: 12px; background: var(--red-tint); color: var(--red-ink); cursor: pointer; font-size: 12px; font-weight: 750; }
+.capture-tokens-card button:disabled { cursor: not-allowed; opacity: .6; }
+.capture-tokens-empty { margin-bottom: 0; padding: 16px; border: 1px dashed var(--line-strong); border-radius: 14px; color: var(--muted); font-size: 13px; }
+
+.capture-tokens-revoked, .capture-tokens-recipes { min-width: 0; padding: 4px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); }
+.capture-tokens-revoked > summary, .capture-tokens-recipes > summary { padding: 10px 0; color: var(--ink-soft); cursor: pointer; font-size: 13px; font-weight: 750; }
+.capture-tokens-revoked[open], .capture-tokens-recipes[open] { padding-bottom: 14px; }
+.capture-tokens-recipes > p { margin: 12px 0 8px; color: var(--ink-soft); font-size: 12px; }
+.capture-tokens-recipe-tabs { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--segment-bg); }
+.capture-tokens-recipe-tabs button { min-height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 12px; font-weight: 700; }
+.capture-tokens-recipe-tabs button.active { border-color: var(--line-strong); background: var(--segment-active); box-shadow: var(--segment-shadow); color: var(--ink); }
+.capture-tokens-code { max-width: 100%; margin: 0 0 12px; padding: 14px; border: 1px solid var(--field-line); border-radius: 12px; background: var(--field-bg); color: var(--ink); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; overflow-x: auto; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; tab-size: 2; white-space: pre; }
+.capture-tokens-card .capture-tokens-code code { overflow-wrap: normal; }
+
+/* Where a capture came from, and where it could go next. */
+.inbox-card-meta, .inbox-suggestion-row, .gtd-source-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.inbox-card-meta > span:not(.inbox-source-chip, .capture-chip) { color: var(--brand-ink); font-size: 11px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+.inbox-source-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--chip-bg); color: var(--ink-soft); font-size: 11px; font-weight: 700; letter-spacing: normal; overflow-wrap: anywhere; text-transform: none; }
+.inbox-suggestion-row { margin-top: 10px; color: var(--muted); font-size: 12px; }
+.inbox-card > .inbox-suggestion-row { grid-column: 1 / -1; margin-top: 0; }
+.inbox-suggestion-row button.capture-chip { min-height: 32px; padding-inline: 12px; cursor: pointer; }
+.gtd-source-row { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+
+@media (hover: hover) {
+  .capture-tokens-recipe-tabs button:not(.active):hover { background: var(--hover-bg); color: var(--ink); }
+  .capture-tokens-danger-button:not(:disabled):hover { border-color: var(--red-ink); }
+  .inbox-suggestion-row button.capture-chip:hover { border-color: var(--brand-line); background: var(--brand-tint); color: var(--brand-ink); }
+}
+
+@media (max-width: 560px) {
+  .capture-tokens-create-row { grid-template-columns: minmax(0, 1fr); }
+  .capture-tokens-reveal { padding: 15px; }
+  .capture-tokens-reveal .capture-tokens-actions > button { width: 100%; }
+  .capture-tokens-confirm { width: 100%; }
+  .capture-tokens-confirm p { flex-basis: 100%; }
+  .capture-tokens-confirm button { flex: 1 1 120px; }
+}
+
 /* 5. Accessibility
    ========================================================================== */
 
@@ -2512,7 +2592,7 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 .reduce-motion .focus-halo::before, .reduce-motion .focus-halo-orb,
 .reduce-motion .view-transition, .reduce-motion.view-transition,
 .reduce-motion :is(.nav-dot, .mobile-dock-dot):is(.urgent, .focus-live), .reduce-motion .attention-pill-dot,
-.reduce-motion .mobile-more-backdrop, .reduce-motion .mobile-more-sheet, .reduce-motion .ritual-complete-badge { animation: none !important; will-change: auto; }
+.reduce-motion .mobile-more-backdrop, .reduce-motion .mobile-more-sheet, .reduce-motion .ritual-complete-badge, .reduce-motion .capture-tokens-reveal { animation: none !important; will-change: auto; }
 .reduce-motion .life-toggle-chevron { transition: none !important; }
 .reduce-motion .ambient-backdrop, body:has(.reduce-motion) .ambient-backdrop { transform: none !important; transition: none !important; }
 .reduce-motion .celebration-burst, .reduce-motion .burst-particle { display: none !important; }
@@ -2523,7 +2603,7 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 @media (prefers-reduced-motion: reduce) {
   .ambient-orb, .focus-halo::before, .focus-halo-orb, .view-transition,
   :is(.nav-dot, .mobile-dock-dot):is(.urgent, .focus-live), .attention-pill-dot,
-  .mobile-more-backdrop, .mobile-more-sheet, .ritual-complete-badge { animation: none !important; will-change: auto; }
+  .mobile-more-backdrop, .mobile-more-sheet, .ritual-complete-badge, .capture-tokens-reveal { animation: none !important; will-change: auto; }
   .life-toggle-chevron { transition: none !important; }
   .ambient-backdrop { transform: none !important; transition: none !important; }
   .celebration-burst, .burst-particle { display: none !important; }

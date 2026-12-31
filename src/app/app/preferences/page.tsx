@@ -6,11 +6,31 @@ import { loadPlannerPreferences } from "@/lib/preferences-data";
 import { AppearanceControls } from "@/components/appearance-provider";
 import { BrandMark } from "@/components/icons";
 import { AmbientBackdrop } from "@/components/motion-primitives";
+import type { CaptureTokenSummary } from "./actions";
+import { CaptureTokensCard } from "./capture-tokens-card";
 import { DataControls } from "./data-controls";
 import { PreferencesForm } from "./preferences-form";
 import { getAccessContext } from "@/lib/access-control";
+import { getSiteUrl } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
+
+function toCaptureTokens(rows: unknown): CaptureTokenSummary[] {
+  if (!Array.isArray(rows)) return [];
+  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+  return rows.flatMap((row: Record<string, unknown> | null) => {
+    const id = text(row?.id);
+    if (!row || !id) return [];
+    return [{
+      id,
+      label: text(row.label) ?? "Unnamed token",
+      tokenPrefix: text(row.token_prefix) ?? "los_cap_",
+      createdAt: text(row.created_at) ?? "",
+      lastUsedAt: text(row.last_used_at),
+      revokedAt: text(row.revoked_at),
+    }];
+  });
+}
 
 export default async function PreferencesPage() {
   if (!isSupabaseConfigured()) {
@@ -33,6 +53,9 @@ export default async function PreferencesPage() {
   const { data: userData } = await supabase.auth.getUser();
   const accountEmail = userData.user?.email ?? "your signed-in email";
   const access = await getAccessContext();
+  // An error here, such as a database without the capture migration, only switches the card to its notice.
+  const { data: tokenRows, error: tokenError } = await supabase.rpc("list_capture_tokens");
+  const captureTokens = toCaptureTokens(tokenRows);
 
   return (
     <main className={`preferences-page ${preferences.reducedMotion ? "reduce-motion" : ""}`}>
@@ -50,6 +73,7 @@ export default async function PreferencesPage() {
         </div>
       </section>
       <PreferencesForm preferences={preferences} />
+      <section className="preferences-form capture-tokens-section"><CaptureTokensCard initialTokens={captureTokens} siteUrl={getSiteUrl()} unavailable={Boolean(tokenError)} /></section>
       {access.isAdmin && <section className="preferences-form"><div className="preferences-card admin-entry-card"><div><p className="section-kicker">OWNER TOOLS</p><h2>Access control</h2><p>Invite people and pause, resume, or revoke access without deleting their planner data.</p></div><Link className="primary-button" href="/admin/access">Open access control</Link></div></section>}
       <div className="preferences-form privacy-controls-stack"><DataControls accountEmail={accountEmail} /></div>
     </main>
