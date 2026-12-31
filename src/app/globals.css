@@ -1011,7 +1011,22 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .journal-entry-card { padding: 15px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); }
 .journal-entry-card header { display: flex; justify-content: space-between; gap: 10px; }
 .journal-entry-card header span,.journal-entry-card > div span,.journal-tag-patterns span { padding: 4px 8px; border-radius: 999px; background: var(--teal-tint); color: var(--teal-ink); font-size: 11px; font-weight: 800; }
-.journal-entry-card p { display: -webkit-box; margin: 13px 0; overflow: hidden; color: var(--ink-soft); font-size: 12px; line-height: 1.55; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.journal-entry-card { min-width: 0; }
+.journal-entry-card p { margin: 13px 0; color: var(--ink-soft); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.journal-entry-card p.clamped { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 12; -webkit-box-orient: vertical; }
+.journal-entry-card > .text-button { margin: -6px 0 8px; }
+.journal-entry-card dl { display: grid; gap: 9px; margin: 13px 0; padding-left: 12px; border-left: 2px solid var(--brand-line); }
+.journal-entry-card dt { color: var(--muted); font-size: 11px; font-weight: 800; }
+.journal-entry-card dd { margin: 2px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* A newer version arrived while a draft was unsaved. Amber: a choice to make, not an error. */
+.journal-conflict-banner { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--amber-line); border-radius: 14px; background: var(--amber-wash); box-shadow: var(--tile-shadow); }
+.journal-conflict-banner > div:first-child { min-width: 0; flex: 1 1 260px; }
+.journal-conflict-banner strong { display: block; color: var(--amber-ink); font-size: 13px; }
+.journal-conflict-banner p { margin: 3px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; }
+.journal-conflict-actions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.journal-conflict-actions button { min-height: 44px; }
+.journal-conflict-actions button:disabled { cursor: not-allowed; opacity: .6; }
+.today-journal-card .journal-conflict-banner { grid-column: 1 / -1; margin: 0; }
 .journal-entry-card > div { display: flex; flex-wrap: wrap; gap: 5px; }
 .journal-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; }
 .journal-pagination button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--control-bg); cursor: pointer; }
@@ -2515,8 +2530,8 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 .capture-tokens-card code { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .capture-tokens-create { display: grid; gap: 8px; }
 .capture-tokens-create > label { color: var(--ink-soft); font-size: 12px; font-weight: 800; }
-.capture-tokens-create-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.capture-tokens-create-row input { width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: 11px; background: var(--field-bg); color: var(--ink); font-size: 13px; }
+.capture-tokens-create > .primary-button { justify-self: start; }
+.capture-tokens-create > input { width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: 11px; background: var(--field-bg); color: var(--ink); font-size: 13px; }
 
 /* Shown once: amber says "act now", without the alarm of red. */
 .capture-tokens-reveal { display: grid; min-width: 0; gap: 12px; padding: 18px; border: 1px solid var(--amber-line); border-radius: 16px; background: var(--amber-wash); box-shadow: var(--tile-shadow); animation: capture-token-reveal 320ms var(--ease-spring); }
@@ -2559,6 +2574,47 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 .capture-tokens-code { max-width: 100%; margin: 0 0 12px; padding: 14px; border: 1px solid var(--field-line); border-radius: 12px; background: var(--field-bg); color: var(--ink); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; overflow-x: auto; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; tab-size: 2; white-space: pre; }
 .capture-tokens-card .capture-tokens-code code { overflow-wrap: normal; }
 
+/* What a connection may do: presets first, single permissions on request. */
+.ai-connections-note { margin-bottom: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); color: var(--ink-soft); font-size: 12px; }
+.ai-scope-presets, .ai-scope-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ai-scope-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.ai-scope-presets legend, .ai-scope-group legend { margin-bottom: 8px; padding: 0; color: var(--ink-soft); font-size: 12px; font-weight: 800; }
+.ai-scope-presets label, .ai-scope-group label { display: grid; min-width: 0; min-height: 44px; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 10px; cursor: pointer; }
+.ai-scope-group label { padding-block: 5px; }
+.ai-scope-presets label { padding: 13px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); box-shadow: var(--control-shadow); }
+.ai-scope-presets label.selected { border-color: var(--brand-line); background: var(--brand-tint); }
+.ai-scope-presets input, .ai-scope-group input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+.ai-scope-presets strong, .ai-scope-group strong { display: block; color: var(--ink); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.ai-scope-presets small, .ai-scope-group small { display: block; margin-top: 3px; color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
+.ai-scope-presets label:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.ai-scope-presets input:focus-visible { outline: none; }
+.ai-scope-customize, .ai-activity { min-width: 0; padding: 4px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); }
+.ai-scope-customize > summary, .ai-activity > summary { padding: 10px 0; color: var(--ink-soft); cursor: pointer; font-size: 13px; font-weight: 750; }
+.ai-scope-customize > summary .capture-chip { margin-left: 10px; }
+.ai-scope-customize[open], .ai-activity[open] { padding-bottom: 14px; }
+.ai-scope-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 22px; padding-top: 8px; }
+.ai-scope-warning { margin: 0; padding: 11px 13px; border: 1px solid var(--amber-line); border-radius: 11px; background: var(--amber-tint); color: var(--amber-ink); font-size: 12px; font-weight: 700; }
+.ai-token-scopes { display: flex; min-width: 0; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.capture-tokens-row-copy .ai-token-scopes { margin-top: 8px; }
+.ai-token-scopes .capture-chip { padding: 3px 9px; }
+
+/* Changes first. Reads are counted, not listed. */
+.ai-activity ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.ai-activity-changes li { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; padding: 9px 0; border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: 12px; }
+.ai-activity-changes li:last-child { border-bottom: 0; }
+.ai-activity-changes li > span { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.ai-activity-changes strong { color: var(--ink); }
+.ai-activity-changes time { color: var(--muted); }
+.ai-activity-empty { margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; }
+.ai-activity-reads { margin-top: 10px; padding: 11px 13px; border-radius: 11px; background: var(--surface-raised); }
+.ai-activity-reads h4 { margin: 0 0 5px; color: var(--ink-soft); font-size: 12px; }
+.ai-activity-reads li { color: var(--ink-soft); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+
+.ai-recipe-select { display: none; gap: 6px; color: var(--ink-soft); font-size: 12px; font-weight: 800; }
+.ai-recipe-select select { width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: 11px; background: var(--field-bg); color: var(--ink); font-size: 16px; }
+.capture-tokens-recipes > .capture-hint { margin: 0 0 12px; }
+.legal-document code { font-family: var(--font-mono); font-size: .95em; }
+
 /* Where a capture came from, and where it could go next. */
 .inbox-card-meta, .inbox-suggestion-row, .gtd-source-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .inbox-card-meta > span:not(.inbox-source-chip, .capture-chip) { color: var(--brand-ink); font-size: 11px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
@@ -2569,13 +2625,23 @@ button:not(:disabled):active, .primary-button:active, .secondary-button:active, 
 .gtd-source-row { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
 
 @media (hover: hover) {
+  .ai-scope-presets label:not(.selected):hover { border-color: var(--line-strong); background: var(--hover-bg); }
   .capture-tokens-recipe-tabs button:not(.active):hover { background: var(--hover-bg); color: var(--ink); }
   .capture-tokens-danger-button:not(:disabled):hover { border-color: var(--red-ink); }
   .inbox-suggestion-row button.capture-chip:hover { border-color: var(--brand-line); background: var(--brand-tint); color: var(--brand-ink); }
 }
 
+@media (max-width: 760px) {
+  .ai-scope-presets { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 560px) {
-  .capture-tokens-create-row { grid-template-columns: minmax(0, 1fr); }
+  .ai-scope-groups { grid-template-columns: minmax(0, 1fr); }
+  .capture-tokens-recipe-tabs { display: none; }
+  .ai-recipe-select { display: grid; }
+  .journal-conflict-actions { width: 100%; }
+  .journal-conflict-actions .secondary-button { width: 100%; height: auto; padding-block: 8px; }
+  .capture-tokens-create > .primary-button { width: 100%; }
   .capture-tokens-reveal { padding: 15px; }
   .capture-tokens-reveal .capture-tokens-actions > button { width: 100%; }
   .capture-tokens-confirm { width: 100%; }

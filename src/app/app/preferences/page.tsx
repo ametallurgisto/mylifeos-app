@@ -6,7 +6,7 @@ import { loadPlannerPreferences } from "@/lib/preferences-data";
 import { AppearanceControls } from "@/components/appearance-provider";
 import { BrandMark } from "@/components/icons";
 import { AmbientBackdrop } from "@/components/motion-primitives";
-import type { CaptureTokenSummary } from "./actions";
+import type { AiActivitySummary, AiScope, AiTokenSummary } from "./actions";
 import { CaptureTokensCard } from "./capture-tokens-card";
 import { DataControls } from "./data-controls";
 import { PreferencesForm } from "./preferences-form";
@@ -15,21 +15,68 @@ import { getSiteUrl } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 
-function toCaptureTokens(rows: unknown): CaptureTokenSummary[] {
-  if (!Array.isArray(rows)) return [];
-  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
-  return rows.flatMap((row: Record<string, unknown> | null) => {
-    const id = text(row?.id);
-    if (!row || !id) return [];
+const knownScopes: Record<AiScope, true> = {
+  "inbox:write": true, "plan:read": true, "gtd:read": true, "gtd:write": true,
+  "schedule:write": true, "reflect:read": true, "reflect:write": true,
+};
+const isScope = (value: unknown): value is AiScope => typeof value === "string" && Object.hasOwn(knownScopes, value);
+const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+const records = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter((row) => typeof row === "object" && row !== null) : [];
+
+function toTokens(rows: unknown): AiTokenSummary[] {
+  return records(rows).flatMap((row) => {
+    const id = text(row.id);
+    if (!id) return [];
+    const tokenPrefix = text(row.token_prefix) ?? "los_";
     return [{
       id,
-      label: text(row.label) ?? "Unnamed token",
-      tokenPrefix: text(row.token_prefix) ?? "los_cap_",
+      label: text(row.label) ?? "Unnamed connection",
+      tokenPrefix,
+      // The original list has no scopes. Only the los_cap_ format is certain to be Inbox-only.
+      scopes: Array.isArray(row.scopes) ? row.scopes.filter(isScope) : tokenPrefix.startsWith("los_cap_") ? ["inbox:write"] : [],
       createdAt: text(row.created_at) ?? "",
       lastUsedAt: text(row.last_used_at),
       revokedAt: text(row.revoked_at),
     }];
   });
+}
+
+function toActivity(data: unknown): AiActivitySummary {
+  const { changes, readSummary } = (typeof data === "object" && data !== null ? data : {}) as { changes?: unknown; readSummary?: unknown };
+  return {
+    changes: records(changes).flatMap((row) => {
+      const id = text(row.id);
+      const summary = text(row.summary);
+      if (!id || !summary) return [];
+      return [{
+        id, summary, tokenLabel: text(row.tokenLabel) ?? "A connection", action: text(row.action) ?? "", scope: text(row.scope) ?? "",
+        targetKind: text(row.targetKind) ?? "", targetId: text(row.targetId), createdAt: text(row.createdAt) ?? "",
+      }];
+    }),
+    readSummary: records(readSummary).flatMap((row) => {
+      const count = Number(row.count);
+      if (!Number.isFinite(count) || count < 1) return [];
+      return [{ tokenLabel: text(row.tokenLabel) ?? "A connection", action: text(row.action) ?? "", count, lastAt: text(row.lastAt) ?? "" }];
+    }),
+  };
+}
+
+type PlannerClient = Awaited<ReturnType<typeof getAuthenticatedPlannerContext>>["supabase"];
+
+function isMissingFunction(error: { code?: string; message?: string }, name: string) {
+  return error.code === "PGRST202" || error.code === "42883" || Boolean(error.message?.includes(name));
+}
+
+/** `tokens` is null when the list could not be loaded, which is different from having none. */
+async function loadConnections(supabase: PlannerClient): Promise<{ tokens: AiTokenSummary[] | null; v2Unavailable: boolean; unavailable: boolean }> {
+  const current = await supabase.rpc("list_ai_tokens");
+  if (!current.error) return { tokens: toTokens(current.data), v2Unavailable: false, unavailable: false };
+  const v2Unavailable = isMissingFunction(current.error, "list_ai_tokens");
+  // Also tried after a brief failure, so tokens stay visible and can still be revoked.
+  const original = await supabase.rpc("list_capture_tokens");
+  if (!original.error) return { tokens: toTokens(original.data), v2Unavailable, unavailable: false };
+  return { tokens: null, v2Unavailable, unavailable: v2Unavailable && isMissingFunction(original.error, "list_capture_tokens") };
 }
 
 export default async function PreferencesPage() {
@@ -53,9 +100,10 @@ export default async function PreferencesPage() {
   const { data: userData } = await supabase.auth.getUser();
   const accountEmail = userData.user?.email ?? "your signed-in email";
   const access = await getAccessContext();
-  // An error here, such as a database without the capture migration, only switches the card to its notice.
-  const { data: tokenRows, error: tokenError } = await supabase.rpc("list_capture_tokens");
-  const captureTokens = toCaptureTokens(tokenRows);
+  const [connections, activity] = await Promise.all([
+    loadConnections(supabase),
+    supabase.rpc("list_ai_activity", { p_limit: 25 }),
+  ]);
   let siteUrl = "https://mylifeosplanner.com";
   try {
     siteUrl = getSiteUrl();
@@ -79,7 +127,7 @@ export default async function PreferencesPage() {
         </div>
       </section>
       <PreferencesForm preferences={preferences} />
-      <section className="preferences-form capture-tokens-section"><CaptureTokensCard initialTokens={captureTokens} siteUrl={siteUrl} unavailable={Boolean(tokenError)} /></section>
+      <section className="preferences-form capture-tokens-section"><CaptureTokensCard initialTokens={connections.tokens} activity={toActivity(activity.error ? null : activity.data)} siteUrl={siteUrl} unavailable={connections.unavailable} v2Unavailable={connections.v2Unavailable} /></section>
       {access.isAdmin && <section className="preferences-form"><div className="preferences-card admin-entry-card"><div><p className="section-kicker">OWNER TOOLS</p><h2>Access control</h2><p>Invite people and pause, resume, or revoke access without deleting their planner data.</p></div><Link className="primary-button" href="/admin/access">Open access control</Link></div></section>}
       <div className="preferences-form privacy-controls-stack"><DataControls accountEmail={accountEmail} /></div>
     </main>

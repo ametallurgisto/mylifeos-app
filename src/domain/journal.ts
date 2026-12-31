@@ -40,6 +40,16 @@ export class SerializedJournalAutosave<T> {
     this.onStatus(version > 0 ? "saved" : "idle");
   }
 
+  /**
+   * Adopts a version saved outside this queue, such as by a connected assistant.
+   * Ignored while a local edit is pending or saving, so the server can still detect the conflict.
+   */
+  syncServerVersion(version: number) {
+    if (this.active || this.persistedRevision < this.revision) return;
+    this.currentVersion = version;
+    this.lastSaved = null;
+  }
+
   flush() {
     if (!this.active) this.active = this.drain().finally(() => { this.active = null; });
     return this.active;
@@ -87,6 +97,43 @@ type JournalContent = Pick<JournalEntry, "body" | "moodRating" | "energyRating" 
 export function journalHasContent(entry: JournalContent) {
   return entry.moodRating !== null || entry.energyRating !== null || entry.tags.length > 0 ||
     [entry.body, entry.win, entry.challenge, entry.lesson, entry.tomorrow, entry.gratitude].some((value) => value.trim().length > 0);
+}
+
+// The same limits the save action enforces, so a merge that cannot be saved is never offered as done.
+const JOURNAL_TEXT_LIMITS = { body: 10000, win: 1000, challenge: 1000, lesson: 1500, tomorrow: 1500, gratitude: 1500 } as const;
+const JOURNAL_TAG_LIMIT = 12;
+
+/**
+ * Adds an unsaved draft below a newer server entry. `base` is the entry the draft started from:
+ * anything the draft left unchanged follows the server, so existing text is not repeated.
+ * Returns null when the combined entry would be too long to save.
+ */
+export function mergeJournalDraft(server: JournalEntry, draft: JournalEntry, base: JournalEntry): JournalEntry | null {
+  const merged: JournalEntry = {
+    ...server,
+    mode: draft.mode === base.mode ? server.mode : draft.mode,
+    moodRating: draft.moodRating === base.moodRating ? server.moodRating : draft.moodRating,
+    energyRating: draft.energyRating === base.energyRating ? server.energyRating : draft.energyRating,
+    tags: [...new Set([...server.tags, ...draft.tags])],
+  };
+  for (const field of Object.keys(JOURNAL_TEXT_LIMITS) as Array<keyof typeof JOURNAL_TEXT_LIMITS>) {
+    merged[field] = appendDraftText(server[field], draft[field], base[field]);
+    if (merged[field].trim().length > JOURNAL_TEXT_LIMITS[field]) return null;
+  }
+  return merged.tags.length > JOURNAL_TAG_LIMIT ? null : merged;
+}
+
+/** Ignores the whitespace, tag case, and tag order that saving normalizes. */
+export function journalContentMatches(a: JournalEntry, b: JournalEntry) {
+  const tags = (entry: JournalEntry) => entry.tags.map((tag) => tag.trim().toLowerCase()).sort().join(",");
+  return a.mode === b.mode && a.moodRating === b.moodRating && a.energyRating === b.energyRating && tags(a) === tags(b)
+    && (Object.keys(JOURNAL_TEXT_LIMITS) as Array<keyof typeof JOURNAL_TEXT_LIMITS>).every((field) => a[field].trim() === b[field].trim());
+}
+
+function appendDraftText(server: string, draft: string, base: string) {
+  if (!draft.trim() || draft.trim() === base.trim() || draft.trim() === server.trim()) return server;
+  if (!server.trim()) return draft;
+  return `${server}\n\n${draft}`;
 }
 
 export function filterJournalEntries(entries: JournalEntry[], filters: { query: string; mood: number | null; tag: string }) {

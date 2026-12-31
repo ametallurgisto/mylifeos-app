@@ -15,6 +15,12 @@ export function TimeBlockingView({ initial, tasks, cloudMode, onNotice, onStartF
   const router = useRouter();
   const { play } = useAppearance();
   const [blocks, setBlocks] = useState(initial.blocks);
+  const [prevBlocks, setPrevBlocks] = useState(initial.blocks);
+  // A refresh can bring blocks changed in another tab or by a connected assistant. An open form keeps its own state.
+  if (cloudMode && prevBlocks !== initial.blocks) {
+    setPrevBlocks(initial.blocks);
+    setBlocks(initial.blocks);
+  }
   const [day, setDay] = useState(initial.today);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TimeBlock | null>(null);

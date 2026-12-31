@@ -1,23 +1,24 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAppearance } from "@/components/appearance-provider";
 import type { ReflectionEntry, ReflectionSnapshot, SaveReflectionInput } from "@/domain/planner";
 import type { JournalMode, JournalSaveStatus } from "@/domain/journal";
-import { buildJournalPatterns, filterJournalEntries, journalHasContent, JournalConflictError, SerializedJournalAutosave } from "@/domain/journal";
+import { buildJournalPatterns, filterJournalEntries, journalContentMatches, journalHasContent, JournalConflictError, mergeJournalDraft, SerializedJournalAutosave } from "@/domain/journal";
 import { deleteDailyReflection, saveDailyReflection } from "@/app/app/actions";
 
 const emptyEntry = (date: string): ReflectionEntry => ({ id: "", date, mode: "quick", body: "", moodRating: null, energyRating: null, win: "", challenge: "", lesson: "", tomorrow: "", gratitude: "", tags: [], version: 0, updatedAt: "" });
 
 export function TodayJournalCard({ reflection, cloudMode, onOpen, onEntryChange }: { reflection: ReflectionSnapshot; cloudMode: boolean; onOpen: (entry: ReflectionEntry) => void; onEntryChange?: (entry: ReflectionEntry) => void }) {
   const { play } = useAppearance();
-  const initial = useMemo(() => reflection.todayEntry ?? emptyEntry(reflection.today), [reflection.todayEntry, reflection.today]);
-  const { entry, status, update, flush } = useJournalAutosave(initial, cloudMode, onEntryChange);
+  const { entry, status, conflict, update, flush } = useJournalAutosave(reflection, cloudMode, onEntryChange);
   const openFull = async () => onOpen(await flush());
 
   return <aside className="today-journal-card" aria-labelledby="today-journal-heading">
     <div><p className="section-kicker">DAILY JOURNAL</p><h3 id="today-journal-heading">A sentence is enough.</h3><p>Capture what is present without turning it into another task.</p></div>
     <div className="today-journal-input"><label><span className="sr-only">Today&apos;s journal sentence</span><textarea rows={2} maxLength={10000} value={entry.body} onChange={(event) => update({ body: event.target.value, mode: entry.id ? entry.mode : "quick" })} placeholder="What is on your mind?" /></label><div className="today-journal-signals"><CompactRating label="Quick mood" value={entry.moodRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ moodRating: value }); }} /><CompactRating label="Quick energy" value={entry.energyRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ energyRating: value }); }} /></div></div>
+    {conflict && <ConflictBanner {...conflict} />}
     <footer><SaveState status={status} /><button className="text-button" type="button" onClick={() => void openFull()}>Write more →</button></footer>
   </aside>;
 }
@@ -25,12 +26,16 @@ export function TodayJournalCard({ reflection, cloudMode, onOpen, onEntryChange 
 export function JournalWorkspace({ reflection, cloudMode, onEntryChange }: { reflection: ReflectionSnapshot; cloudMode: boolean; onEntryChange?: (entry: ReflectionEntry) => void }) {
   const { play } = useAppearance();
   const [view, setView] = useState<"today" | "past" | "patterns">("today");
-  const initialEntry = useMemo(() => reflection.todayEntry ?? emptyEntry(reflection.today), [reflection.todayEntry, reflection.today]);
-  const { entry, resetEntry, status, setStatus, update, flush } = useJournalAutosave(initialEntry, cloudMode, onEntryChange);
+  const { entry, replacement, resetEntry, status, setStatus, conflict, update, flush } = useJournalAutosave(reflection, cloudMode, onEntryChange);
   const [query, setQuery] = useState("");
   const [moodFilter, setMoodFilter] = useState<number | null>(null);
   const [tagFilter, setTagFilter] = useState("");
   const [tagDraft, setTagDraft] = useState(entry.tags.join(", "));
+  const [tagSource, setTagSource] = useState(replacement);
+  if (tagSource !== replacement) {
+    setTagSource(replacement);
+    setTagDraft(replacement.entry.tags.join(", "));
+  }
   const [page, setPage] = useState(1);
   const [range, setRange] = useState<30 | 90 | 0>(30);
   const removeToday = async () => {
@@ -56,6 +61,7 @@ export function JournalWorkspace({ reflection, cloudMode, onEntryChange }: { ref
     {view === "today" && <div className="journal-editor">
       <div className="journal-mode" role="group" aria-label="Writing mode">{(["quick","guided","free"] as JournalMode[]).map((mode) => <button type="button" className={entry.mode === mode ? "selected" : ""} aria-pressed={entry.mode === mode} onClick={() => { play("tap"); update({ mode }); }} key={mode}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
       <div className="journal-editor-head"><div><h3>{formatDate(reflection.today)}</h3><p>{entry.mode === "quick" ? "One sentence and an optional signal." : entry.mode === "guided" ? "Use only the prompts that feel useful." : "A quiet page with no required structure."}</p></div><SaveState status={status} /></div>
+      {conflict && <ConflictBanner {...conflict} />}
       {entry.mode !== "free" && <div className="journal-signals"><Rating label="Mood" value={entry.moodRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ moodRating: value }); }} /><Rating label="Energy" value={entry.energyRating} onChange={(value) => { play(value === null ? "toggleOff" : "toggleOn"); update({ energyRating: value }); }} /></div>}
       <label className="journal-main-field">{entry.mode === "free" ? "Write freely" : "What is on your mind?"}<textarea rows={entry.mode === "free" ? 14 : 5} maxLength={10000} value={entry.body} onChange={(event) => update({ body: event.target.value })} placeholder="Start wherever you are…" /></label>
       {entry.mode === "guided" && <div className="journal-prompt-grid">
@@ -78,13 +84,46 @@ export function JournalWorkspace({ reflection, cloudMode, onEntryChange }: { ref
   </section>;
 }
 
-function useJournalAutosave(initial: ReflectionEntry, cloudMode: boolean, onEntryChange?: (entry: ReflectionEntry) => void) {
-  const [entry, setEntry] = useState(initial);
-  const [status, setStatus] = useState<JournalSaveStatus>(initial.id ? "saved" : "idle");
-  const latestRef = useRef(initial);
+type Replacement = { entry: ReflectionEntry; dropsDraft: boolean };
+type JournalConflict = { ready: boolean; tooLong: boolean; onMerge: () => void; onDiscard: () => void; onRefresh: () => void };
+
+// Entries in history come straight from the server, while `todayEntry` can be a local draft from another view.
+const savedToday = (reflection: ReflectionSnapshot) => reflection.recentEntries.find((item) => item.date === reflection.today) ?? emptyEntry(reflection.today);
+
+function startingPoint(reflection: ReflectionSnapshot, cloudMode: boolean) {
+  const entry = reflection.todayEntry ?? emptyEntry(reflection.today);
+  const server = cloudMode ? savedToday(reflection) : null;
+  if (!server || server.date !== entry.date || server.version < entry.version || journalContentMatches(entry, server)) return { entry, server, base: entry, draft: false, behind: false };
+  // A draft handed over by another view may not have reached the server yet.
+  const behind = server.version > entry.version;
+  if (behind && !journalHasContent(entry)) return { entry, server, base: entry, draft: false, behind: false };
+  return { entry, server, base: behind ? { ...emptyEntry(entry.date), id: entry.id, version: entry.version, updatedAt: entry.updatedAt } : server, draft: true, behind };
+}
+
+function useJournalAutosave(reflection: ReflectionSnapshot, cloudMode: boolean, onEntryChange?: (entry: ReflectionEntry) => void) {
+  const router = useRouter();
+  const [start] = useState(() => startingPoint(reflection, cloudMode));
+  const [entry, setEntry] = useState(start.entry);
+  // What the server is known to hold for this editor. Unsaved writing builds on top of it.
+  const [base, setBase] = useState(start.base);
+  const [server, setServer] = useState(start.server);
+  const [seenEntries, setSeenEntries] = useState(reflection.recentEntries);
+  // Set whenever the editor content is replaced by something other than typing.
+  const [replacement, setReplacement] = useState<Replacement>({ entry: start.entry, dropsDraft: false });
+  const [blocked, setBlocked] = useState(start.behind);
+  const [saveStatus, setSaveStatus] = useState<JournalSaveStatus>(start.draft ? "dirty" : start.entry.id ? "saved" : "idle");
+  const latestRef = useRef(start.entry);
+  const unsavedRef = useRef(start.draft);
   const timerRef = useRef<number | null>(null);
+
+  const setStatus = (next: JournalSaveStatus) => {
+    setSaveStatus(next);
+    if (next !== "conflict") return;
+    setBlocked(true);
+    if (cloudMode) router.refresh();
+  };
   const [queue] = useState(() => new SerializedJournalAutosave<ReflectionEntry>(
-      initial.version,
+      start.entry.version,
       async (value, expectedVersion) => {
         if (!journalHasContent(value) && expectedVersion === 0) return { id: "", version: 0, updatedAt: "" };
         if (!cloudMode) return { id: value.id || `demo-journal-${value.date}`, version: expectedVersion + 1, updatedAt: new Date().toISOString() };
@@ -97,12 +136,70 @@ function useJournalAutosave(initial: ReflectionEntry, cloudMode: boolean, onEntr
       },
       setStatus,
       (value, saved, isLatest) => {
-        if (!isLatest) return;
         const next = { ...value, id: saved.id, version: saved.version, updatedAt: saved.updatedAt };
-        setEntry(next);
-        onEntryChange?.(next);
+        setBase(next);
+        // Writing added during the request stays, now based on the version just saved.
+        setEntry((current) => ({ ...current, id: saved.id, version: saved.version, updatedAt: saved.updatedAt }));
+        if (isLatest) onEntryChange?.(next);
       },
     ));
+
+  if (cloudMode && seenEntries !== reflection.recentEntries) {
+    setSeenEntries(reflection.recentEntries);
+    setServer(savedToday(reflection));
+  }
+
+  const unsaved = saveStatus !== "saved" && saveStatus !== "idle";
+  // While saving, a newer server version may be this very save, so wait for the result.
+  const settled = saveStatus !== "saving";
+  const sameDay = server?.date === base.date;
+  const newer = server !== null && settled && (sameDay ? server.version > base.version : server.date > base.date);
+  if (newer && (!unsaved || (sameDay && journalContentMatches(entry, server)))) {
+    setEntry(server);
+    setBase(server);
+    setReplacement({ entry: server, dropsDraft: unsaved });
+    setBlocked(false);
+    setSaveStatus(server.id ? "saved" : "idle");
+  }
+  // After a refused save the entry may also have been deleted or recreated, which lowers its version.
+  const latest = unsaved && settled && sameDay && server && (newer || (blocked && server.version !== base.version)) ? server : null;
+  const merged = latest ? mergeJournalDraft(latest, entry, base) : null;
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  };
+
+  // Before the next keystroke, point the queue at the adopted version.
+  useLayoutEffect(() => {
+    latestRef.current = replacement.entry;
+    if (replacement.dropsDraft) queue.reset(replacement.entry.version);
+    else queue.syncServerVersion(replacement.entry.version);
+  }, [queue, replacement]);
+
+  useLayoutEffect(() => { latestRef.current = { ...latestRef.current, id: base.id, version: base.version, updatedAt: base.updatedAt }; }, [base]);
+  useLayoutEffect(() => { unsavedRef.current = unsaved; }, [unsaved]);
+
+  // Saving over a newer version would be refused, so pause until the person chooses.
+  useEffect(() => {
+    if (!latest || timerRef.current === null) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, [latest]);
+
+  // The previous view usually finishes saving its own draft. Save it here only if that did not happen.
+  useEffect(() => {
+    if (!start.draft || start.behind) return;
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (!unsavedRef.current) return;
+      queue.edit(latestRef.current);
+      void queue.flush();
+    }, 2500);
+  }, [queue, start]);
+
+  // Hand unsaved writing back to the planner when this view closes.
+  useEffect(() => () => { if (unsavedRef.current) onEntryChange?.(latestRef.current); }, [onEntryChange]);
 
   const update = (patch: Partial<ReflectionEntry>) => {
     const next = { ...latestRef.current, ...patch };
@@ -110,31 +207,80 @@ function useJournalAutosave(initial: ReflectionEntry, cloudMode: boolean, onEntr
     setEntry(next);
     onEntryChange?.(next);
     queue.edit(next);
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    clearTimer();
+    if (blocked || latest) return;
     timerRef.current = window.setTimeout(() => { timerRef.current = null; void queue.flush(); }, 900);
   };
 
   const flush = async () => {
-    if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+    clearTimer();
     await queue.flush();
     return queue.lastSaved ? { ...latestRef.current, id: queue.lastSaved.id, version: queue.lastSaved.version, updatedAt: queue.lastSaved.updatedAt } : latestRef.current;
   };
 
   const resetEntry = (next: ReflectionEntry) => {
-    if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+    clearTimer();
     queue.reset(next.version);
     latestRef.current = next;
     setEntry(next);
+    setBase(next);
+    // Anything already loaded predates this reset. The next refresh brings the current version.
+    setServer(null);
+    setBlocked(false);
+    setReplacement({ entry: next, dropsDraft: false });
   };
 
-  return { entry, resetEntry, status, setStatus, update, flush };
+  const addDraftBelowLatest = () => {
+    if (!latest || !merged) return;
+    resetEntry(latest);
+    onEntryChange?.(merged);
+    if (journalContentMatches(merged, latest)) return;
+    latestRef.current = merged;
+    setEntry(merged);
+    setReplacement({ entry: merged, dropsDraft: false });
+    queue.edit(merged);
+    void queue.flush();
+  };
+
+  const discardDraft = () => {
+    if (!latest) return;
+    resetEntry(latest);
+    onEntryChange?.(latest);
+  };
+
+  const status: JournalSaveStatus = blocked || latest ? "conflict" : saveStatus;
+  const conflict: JournalConflict | null = status === "conflict"
+    ? { ready: latest !== null, tooLong: latest !== null && merged === null, onMerge: addDraftBelowLatest, onDiscard: discardDraft, onRefresh: () => router.refresh() }
+    : null;
+  return { entry, replacement, resetEntry, status, setStatus, conflict, update, flush };
 }
 
-function SaveState({ status }: { status: JournalSaveStatus }) { return <span className={`journal-save-state ${status}`} role="status">{{ idle: "Not saved yet", dirty: "Waiting to save…", saving: "Saving…", saved: "Saved", error: "Not saved — check your connection", conflict: "Changed elsewhere — refresh to protect your writing" }[status]}</span>; }
+function ConflictBanner({ ready, tooLong, onMerge, onDiscard, onRefresh }: JournalConflict) {
+  return <div className="journal-conflict-banner" role="status">
+    <div><strong>This entry has a newer version.</strong><p>{!ready ? "Your draft is safe here. Load the newer version to choose what to keep." : tooLong ? "Your draft is safe here, but the two are too long for one entry. Shorten your draft, or copy it somewhere first." : "It changed in another tab or through a connected assistant. Your draft is safe here, and saving is paused until you choose."}</p></div>
+    <div className="journal-conflict-actions">{ready
+      ? <><button className="secondary-button" type="button" disabled={tooLong} onClick={onMerge}>Add my draft below latest version</button><button className="text-button danger" type="button" onClick={onDiscard}>Discard my draft &amp; load latest</button></>
+      : <button className="secondary-button" type="button" onClick={onRefresh}>Load the newer version</button>}</div>
+  </div>;
+}
+
+function SaveState({ status }: { status: JournalSaveStatus }) { return <span className={`journal-save-state ${status}`} role="status">{{ idle: "Not saved yet", dirty: "Waiting to save…", saving: "Saving…", saved: "Saved", error: "Not saved — check your connection", conflict: "Paused — your draft is not saved yet" }[status]}</span>; }
 function Rating({ label, value, onChange }: { label: string; value: number | null; onChange: (value: number | null) => void }) { return <fieldset><legend>{label}</legend><div>{[1,2,3,4,5].map((number) => <button type="button" aria-pressed={value === number} className={value === number ? "selected" : ""} onClick={() => onChange(value === number ? null : number)} key={number}>{number}</button>)}</div></fieldset>; }
 function CompactRating({ label, value, onChange }: { label: string; value: number | null; onChange: (value: number | null) => void }) { return <fieldset><legend>{label}</legend><div>{[1,2,3,4,5].map((number) => <button type="button" aria-label={`${label} ${number}`} aria-pressed={value === number} className={value === number ? "selected" : ""} onClick={() => onChange(value === number ? null : number)} key={number}>{number}</button>)}</div></fieldset>; }
 function Prompt({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) { return <label>{label}<textarea rows={3} maxLength={1500} value={value} onChange={(event) => onChange(event.target.value)} /></label>; }
-function JournalCard({ entry }: { entry: ReflectionEntry }) { return <article className="journal-entry-card"><header><strong>{formatDate(entry.date)}</strong><span>{entry.mode}</span></header>{entry.body && <p>{entry.body}</p>}<div>{entry.moodRating && <span>☺ {entry.moodRating}</span>}{entry.energyRating && <span>↯ {entry.energyRating}</span>}{entry.tags.map((tag) => <span key={tag}>#{tag}</span>)}</div></article>; }
+const LONG_ENTRY_CHARACTERS = 1200;
+function JournalCard({ entry }: { entry: ReflectionEntry }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = entry.body.length > LONG_ENTRY_CHARACTERS;
+  const prompts = [["What went well", entry.win], ["What felt difficult", entry.challenge], ["What you learned", entry.lesson], ["For tomorrow", entry.tomorrow], ["Grateful for", entry.gratitude]].filter(([, text]) => text.trim());
+  return <article className="journal-entry-card">
+    <header><strong>{formatDate(entry.date)}</strong><span>{entry.mode}</span></header>
+    {entry.body && <p className={long && !expanded ? "clamped" : undefined}>{entry.body}</p>}
+    {long && <button className="text-button" type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "Show less" : "Show full entry"}</button>}
+    {prompts.length > 0 && <dl>{prompts.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>}
+    <div>{entry.moodRating && <span>☺ {entry.moodRating}</span>}{entry.energyRating && <span>↯ {entry.energyRating}</span>}{entry.tags.map((tag) => <span key={tag}>#{tag}</span>)}</div>
+  </article>;
+}
 function formatDate(date: string) { return new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)); }
 function parseTags(value: string) { return [...new Set(value.split(",").map((item) => item.trim().toLocaleLowerCase()).filter(Boolean))].slice(0,12); }
 function daysBetween(date: string, today: string) { return Math.floor((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${date}T12:00:00Z`)) / 86400000); }

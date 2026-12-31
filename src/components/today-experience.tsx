@@ -53,15 +53,8 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const plannerTimezone = initialSnapshot.timezone ?? "UTC";
   const plannerCurrency = initialSnapshot.money.currency || "USD";
   const gtdInitial=useMemo(()=>({...initialSnapshot.gtd,inbox:inboxItems}),[initialSnapshot.gtd,inboxItems]);
-  const gtdRevision=useMemo(()=>cloudMode?[
-    ...gtdInitial.inbox.map((item)=>`${item.id}:${item.version}`),
-    ...gtdInitial.nextActions.map((item)=>`${item.id}:${item.version}`),
-    ...gtdInitial.waitingFor.map((item)=>`${item.id}:${item.version}`),
-    ...gtdInitial.someday.map((item)=>`${item.id}:${item.version}`),
-    ...gtdInitial.projects.map((item)=>`${item.id}:${item.openNextActions}:${item.needsNextAction}`),
-    ...gtdInitial.reference.map((item)=>`${item.id}:${item.updatedAt}`),
-    JSON.stringify(gtdInitial.counts),
-  ].join("|"):"demo-gtd",[cloudMode,gtdInitial]);
+  // Only a changed server Inbox restarts Clarify, so edits to other lists never clear a half-filled form.
+  const gtdInboxRevision=useMemo(()=>cloudMode?initialSnapshot.inboxItems.map((item)=>`${item.id}:${item.version}`).join("|"):"demo-gtd",[cloudMode,initialSnapshot.inboxItems]);
   const [selectedEnergyMode, setSelectedEnergyMode] = useState<DayEnergyMode | null>(null);
   const [captureOverride, setCaptureOverride] = useState<"auto" | "inbox" | "task">("auto");
   const [freshStartOpen, setFreshStartOpen] = useState(false);
@@ -151,6 +144,15 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
   const [watchOverrides, setWatchOverrides] = useState<Record<string, WatchStatus>>({});
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [journalTodayOverride, setJournalTodayOverride] = useState<ReflectionEntry | null>(null);
+  const [seenTodayEntry, setSeenTodayEntry] = useState(initialSnapshot.reflection.todayEntry);
+  if (cloudMode && seenTodayEntry !== initialSnapshot.reflection.todayEntry) {
+    setSeenTodayEntry(initialSnapshot.reflection.todayEntry);
+    // A newer server entry, or a new day, replaces the copy kept from local editing.
+    if (journalTodayOverride && (
+      journalTodayOverride.date !== initialSnapshot.reflection.today
+      || (initialSnapshot.reflection.todayEntry?.version ?? 0) > journalTodayOverride.version
+    )) setJournalTodayOverride(null);
+  }
   const journalSnapshot = useMemo(() => ({ ...initialSnapshot.reflection, todayEntry: journalTodayOverride ?? initialSnapshot.reflection.todayEntry }), [initialSnapshot.reflection, journalTodayOverride]);
 
   const searchSnapshot = useMemo(() => ({ ...initialSnapshot, priorities, inboxItems, inboxCount, week }), [initialSnapshot, inboxCount, inboxItems, priorities, week]);
@@ -1165,7 +1167,7 @@ export function TodayExperience({ initialSnapshot, cloudMode = false }: { initia
 
   function renderSecondaryView() {
     if (activeView === "inbox") return <InboxView items={inboxItems} count={inboxCount} timezone={plannerTimezone} currency={plannerCurrency} saving={saving} onCreateTask={(item) => openTaskComposer(item)} onDismiss={(id) => void dismissInbox(id)} />;
-    if (activeView === "gtd") return <GtdWorkspace key={gtdRevision} initial={gtdInitial} timezone={plannerTimezone} currency={plannerCurrency} cloudMode={cloudMode} onNotice={setNotice} onInboxProcessed={(id)=>{setInboxItems((items)=>items.filter((item)=>item.id!==id));setInboxCount((count)=>Math.max(0,count-1));}} />;
+    if (activeView === "gtd") return <GtdWorkspace key={gtdInboxRevision} initial={gtdInitial} timezone={plannerTimezone} currency={plannerCurrency} cloudMode={cloudMode} onNotice={setNotice} onInboxProcessed={(id)=>{setInboxItems((items)=>items.filter((item)=>item.id!==id));setInboxCount((count)=>Math.max(0,count-1));}} />;
     if (activeView === "prioritize") return <PrioritizeView initial={initialSnapshot.prioritization} cloudMode={cloudMode} onNotice={setNotice} onStartFocus={(taskId) => { setFocusTaskId(taskId); setActiveView("focus"); }} />;
     if (activeView === "focus") return <FocusSessionView focus={initialSnapshot.focus} tasks={initialSnapshot.prioritization.tasks} preselectedTaskId={focusTaskId} cloudMode={cloudMode} recommendedPreset={energyAdaptation.recommendedPreset} onParkThought={parkFocusThought} onNotice={setNotice} onReturnToday={() => setActiveView("today")} />;
     if (activeView === "time-blocks") return <TimeBlockingView initial={initialSnapshot.timeBlocking} tasks={initialSnapshot.prioritization.tasks} cloudMode={cloudMode} onNotice={setNotice} onStartFocus={(taskId) => { setFocusTaskId(taskId); setActiveView("focus"); }} />;
