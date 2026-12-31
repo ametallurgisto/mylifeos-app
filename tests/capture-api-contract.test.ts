@@ -157,8 +157,9 @@ test("200 replays use saved text and the original local capture day, including p
 
 test("RPC messages take precedence over SQLSTATE, error details are never echoed, and retry seconds are bounded to positive integers", async () => {
   for (const [message, code, status, error, details, retry] of [
-    ["account_inactive", "23505", 403, "account_inactive"], ["private", "42501", 403, "account_inactive"],
-    ["idempotency_conflict", "", 409, "idempotency_conflict"], ["private", "23505", 409, "idempotency_conflict"],
+    ["account_inactive", "23505", 403, "account_inactive"], ["private", "42501", 500, "capture_failed"],
+    ["insufficient_scope", "42501", 403, "insufficient_scope"], ["private", "PGRST202", 503, "not_configured"],
+    ["idempotency_conflict", "", 409, "idempotency_conflict"], ["private", "23505", 500, "capture_failed"],
     ["rate_limited", "54000", 429, "rate_limited", "17", "17"],
     ["daily_limit_exceeded", "54000", 429, "daily_limit_exceeded", "85291", "85291"],
     ["private", "54000", 429, "rate_limited", "0", "60"], ["private", "54000", 429, "rate_limited", "12secret", "60"],
@@ -222,4 +223,17 @@ test("multiline and long notes stay in Inbox even when their first line has a st
       currency: "EGP", quantity: "", url: "", chips: [{ id: "intent", label: "Inbox capture", tone: "neutral" }],
     });
   }
+});
+
+test("scoped V2 credentials can use Capture and missing scope stays distinct from inactive access", async () => {
+  const headers = { Authorization: "Bearer los_ai_" + "a".repeat(43) };
+  const accepted = await run(request(undefined, headers), async (_name, params) => {
+    assert.equal(params.p_token_hash, createHash("sha256").update(headers.Authorization.slice(7)).digest("hex"));
+    return { data, error: null };
+  });
+  checkHeaders(accepted, 201);
+  const denied = await run(request(undefined, headers), async () =>
+    ({ data: null, error: { code: "42501", message: "insufficient_scope" } }));
+  checkHeaders(denied, 403);
+  assert.deepEqual(await denied.json(), { error: "insufficient_scope" });
 });

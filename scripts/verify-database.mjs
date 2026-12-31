@@ -29,6 +29,7 @@ const migrationFiles = [
   "202610040020_daily_journal.sql",
   "202610040021_public_beta_access.sql",
   "202610040022_capture_api.sql",
+  "202610040023_ai_core_v2.sql",
 ];
 
 const accountScopedTables = [
@@ -48,7 +49,7 @@ const USER_A = "10000000-0000-0000-0000-000000000001";
 const USER_B = "20000000-0000-0000-0000-000000000002";
 const USER_C = "30000000-0000-0000-0000-000000000003";
 const USER_D = "40000000-0000-0000-0000-000000000004";
-const privateRestrictedTables = ["capture_tokens", "capture_account_quotas", "capture_receipts"];
+const privateRestrictedTables = ["capture_tokens", "capture_account_quotas", "capture_receipts", "ai_write_receipts", "ai_activity_log"];
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -986,6 +987,7 @@ try {
   console.log("PASS policy predicates, operational read-only rules, anonymous grants, and private-schema isolation are complete");
 
   await verifyCapturePrivileges();
+  await verifyAiPrivileges();
   await verifyCaptureTokens(accountB);
   await verifyCaptures(accountA, accountB);
   const grantB = await scalar(db, "select id from public.access_grants where user_id = $1", [USER_B]);
@@ -1036,6 +1038,7 @@ try {
   await createToken("Phone C");
   await asService();
   await capture("Phone C", "Remove this", "delete-key");
+  await verifyAiCore(accountC, taskB);
   await db.exec("reset role");
   const captureCounts = new Map();
   for (const table of privateRestrictedTables) {
@@ -1061,4 +1064,180 @@ try {
   console.log("Database foundation verification complete.");
 } finally {
   await db.close();
+}
+
+async function verifyAiPrivileges() {
+  const { rows } = await db.query(`select proname,
+    has_function_privilege('anon',p.oid,'EXECUTE') as guest,
+    has_function_privilege('authenticated',p.oid,'EXECUTE') as owner,
+    has_function_privilege('service_role',p.oid,'EXECUTE') as service
+    from pg_proc p where pronamespace = 'public'::regnamespace and (proname ~ '^ai_' or
+      proname in ('create_ai_token','list_ai_tokens','list_ai_activity','capture_inbox_item_for_token'))`);
+  assert(rows.length === 16, "Missing AI RPC or unexpected overload");
+  for (const row of rows) {
+    const owner = ["create_ai_token", "list_ai_tokens", "list_ai_activity"].includes(row.proname);
+    assert(!row.guest && row.owner === owner && row.service !== owner, "Incorrect grants on " + row.proname);
+  }
+  assert(await scalar(db, `select not exists(select from pg_proc p where pronamespace = 'private'::regnamespace
+    and (proname like '%ai_%' or proname in ('safe_owner_timezone','lowest_available_priority_rank'))
+    and (has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE')))`),
+  "Client can execute private AI helper");
+  for (const scopes of [null, [], [null], ["bogus"], ["plan:read", "plan:read"], [["plan:read"]]]) {
+    assert(!(await scalar(db, "select private.valid_ai_scopes($1::text[])", [scopes])), "Accepted malformed scopes");
+  }
+  console.log("PASS AI service, owner and helper permissions and scope validation");
+}
+
+async function verifyAiCore(account, foreignTask) {
+  const all = ["inbox:write", "plan:read", "gtd:read", "gtd:write", "schedule:write", "reflect:read", "reflect:write"];
+  const create = (label, scopes) => scalar(db, "select id from public.create_ai_token($1,$2,$3,$4)",
+    [label, "los_ai_" + hash(label).slice(0, 9), hash(label), scopes]);
+  const sql = (query, args = []) => scalar(db, query, args);
+  const run = (action, key, params, args = [], token = "Full") =>
+    sql(`select public.ai_${action}($1,$2,$3,${params})`, [hash(token), hash(key), hash(JSON.stringify([params, args])), ...args]);
+  const get = (action, label = "Full") => sql(`select public.ai_${action}($1)`, [hash(label)]);
+  const write = (key, destination, title, scheduledFor = null, token) =>
+    run("add_gtd_item", key, "$4,$5,p_scheduled_for=>$6", [destination, title, scheduledFor], token);
+
+  await db.exec("reset role");
+  await assertRejected(() => db.query("update private.capture_tokens set scopes = array['plan:read'] where account_id = $1", [account]),
+    "V1 token acquired new scopes");
+  await db.query("update public.preferences set week_starts_on=0 where account_id=$1", [account]);
+  await asOwner(USER_C);
+  await assertSqlState(() => create("Invalid", ["bad"]), "22023", "invalid_token_parameters", "Unknown scope");
+  const full = await create("Full", all);
+  await create("GTD only", ["gtd:write"]);
+  await create("Journal only", ["reflect:write"]);
+  await assertSqlState(() => sql("select id from public.create_ai_token('Invalid','los_cap_abcdefgh',$1,array['plan:read'])", [hash("Denied")]),
+    "22023", "invalid_token_parameters", "V1 prefix escalation");
+  await sql("select id from public.create_ai_token('Legacy','los_cap_abcdefgh',$1,array['inbox:write'])", [hash("Legacy")]);
+  for (let n = 0; n < 5; n++) await create("Extra" + n, ["plan:read"]);
+  await assertSqlState(() => create("Too many", all), "54000", "token_limit_reached", "Mixed cap V2");
+  await assertSqlState(() => createToken("Too many V1"), "54000", "token_limit_reached", "Mixed cap V1");
+  const list = (await db.query("select * from public.list_ai_tokens()")).rows;
+  assert(list.length === 10 && list.every((r) => !("token_hash" in r) && r.token_prefix.length === 16) &&
+    list.some((r) => r.label === "Phone C" && r.scopes.join() === "inbox:write"), "Unsafe or incomplete owner list");
+
+  await asService();
+  const meta = await get("describe_token");
+  assert(meta.scopes.join() === all.join() && meta.timezone === "UTC" && new Date(meta.bookableFrom).getUTCDay() === 0,
+    "Wrong token scopes or week");
+  await assertSqlState(() => get("get_today_briefing", "Phone C"), "42501", "insufficient_scope", "V1 planner read");
+  await assertSqlState(() => get("get_reflections", "Journal only"), "42501", "insufficient_scope", "Write-only journal read");
+  await assertSqlState(() => capture("GTD only", "Denied"), "42501", "insufficient_scope", "Missing Inbox write");
+  const denied = await assertSqlState(() => write("date", "next_action", "Blocked", meta.today, "GTD only"),
+    "42501", "insufficient_scope", "GTD schedule bypass");
+  assert(denied.detail === "schedule:write", "Missing scope detail lost");
+  await assertSqlState(() => run("complete_task", "foreign", "$4,1,true", [foreignTask]), "P0002", "task_not_found", "Foreign task");
+  const first = await write("one", "next_action", "First", null, "GTD only");
+  assert(first.scheduledFor === null && !first.inTopThree && !first.title, "GTD implicitly scheduled or leaked title");
+  await assertSqlState(() => write("one", "next_action", "Changed", null, "GTD only"),
+    "23505", "idempotency_conflict", "Altered replay");
+  const schedule = () => run("schedule_task", "schedule", "$4,$5,$6", [first.id, first.version, meta.today]);
+  const scheduled = await schedule();
+  assert(scheduled.inTopThree && (await schedule()).duplicate, "Schedule replay failed after version change");
+  await assertSqlState(() => run("schedule_task", "stale", "$4,$5,$6", [first.id, first.version, meta.today]),
+    "40001", "version_conflict", "Stale schedule");
+  const second = await write("two", "next_action", "Second", meta.today);
+  await write("three", "next_action", "Third", meta.today);
+  await run("schedule_task", "remove", "$4,$5", [second.id, second.version]);
+  const fourth = await write("four", "next_action", "Fourth", meta.today);
+  await write("later", "someday", "One day");
+  await run("add_gtd_item", "carried", "'next_action','Carried',p_scheduled_for=>$4::date-1", [meta.today]);
+  await run("add_gtd_item", "waiting", "'waiting_for','Reply',p_delegated_to=>'Dentist',p_follow_up_on=>$4", [meta.today]);
+  await run("add_gtd_item", "note", "'reference','Note',p_reference_body=>repeat('x',1500)");
+  const captured = await capture("Full", "Untrusted external data", "capture-1");
+  await capture("Full", "Untrusted external data", "capture-1");
+  const inbox = await sql("select public.ai_list_gtd($1,'inbox')", [hash("Full")]);
+  assert(inbox.items.some((i) => i.id === captured.item.id && i.source === "api" && i.sourceLabel === "Full"),
+    "Missing Inbox attribution");
+  const clarify = (destination) => run("clarify_inbox_item", "resolve", "$4,$5,$6,p_project_title=>'Project'",
+    [captured.item.id, captured.item.version, destination]);
+  await assertSqlState(() => clarify("release"), "22023", "invalid_destination", "Release bypass");
+  const resolved = await clarify("project");
+  assert(resolved.resolvedId && !resolved.scheduledFor && (await clarify("project")).duplicate, "Clarification replay failed");
+  const page = await sql("select public.ai_list_gtd($1,'all',2)", [hash("Full")]);
+  assert(page.items.length === 2 && page.nextCursor && page.counts.projects === 1, "Missing GTD page or counts");
+  const next = await sql("select public.ai_list_gtd($1,'all',100,$2)", [hash("Full"), page.nextCursor]);
+  assert(!next.nextCursor && next.items.every((i) => i.version && !page.items.some((j) => j.id === i.id)), "GTD pagination repeated items");
+  const refs = await sql("select public.ai_list_gtd($1,'reference')", [hash("Full")]);
+  assert(refs.items[0].preview.length === 1000 && !refs.items[0].body, "Unbounded reference preview");
+  console.log("PASS shared token limits, isolation, scope checks, idempotent GTD and keyset pagination");
+
+  const start = meta.bookableFrom + "T23:45:00";
+  const block = await run("create_time_block", "create", "$4,p_local_start=>$5", [first.id, start]);
+  await assertSqlState(() => run("create_time_block", "overlap", "p_title=>'Overlap',p_local_start=>$4", [start]),
+    "P0001", "overlaps", "Block overlap");
+  const out = await assertSqlState(() => run("create_time_block", "outside", "p_title=>'Outside',p_local_start=>$4::date+7", [meta.bookableFrom]),
+    "22023", "outside_bookable_week", "Block bounds");
+  assert(out.detail === meta.bookableFrom + ".." + meta.bookableTo, "Week detail lost");
+  const week = await get("get_schedule");
+  assert(week.days.length === 7 && week.days.slice(0, 2).every((d) => d.events.some((e) => e.id === block.id)),
+    "Cross-midnight block missing");
+  const complete = () => run("complete_task", "done", "$4,$5,true", [first.id, scheduled.version]);
+  await assertSqlState(complete, "P0001", "active block", "Active block guard");
+  const move = () => run("update_time_block", "move", "$4,$5,'move',$6", [block.id, block.version, meta.today + "T10:00:00"]);
+  const moved = await move();
+  assert(moved.status === "moved" && (await move()).duplicate, "Block move failed");
+  await run("update_time_block", "finish", "$4,$5,'set_status',p_status=>'completed'", [moved.id, moved.version]);
+  assert((await complete()).status === "completed" && (await complete()).duplicate, "Completion replay failed");
+
+  await db.exec("reset role");
+  assert(await sql("select priority_rank from public.tasks where id=$1", [fourth.id]) === 2, "Priority gap was skipped");
+  await db.query(`insert into public.focus_sessions(account_id, task_title, label, planned_seconds, remaining_seconds,
+    ends_at, last_resumed_at) values($1,'Expired','Timer',300,0,now()-interval '1 minute',now()-interval '6 minutes')`, [account]);
+  await asService();
+  const today = await get("get_today_briefing");
+  assert(today.focus.status === "completed" && today.focus.minutesLeft === 0 && today.carriedOver.length === 1 &&
+    today.followUpsDue.length === 1 && today.inboxCount === 1 && !JSON.stringify(today).includes("Untrusted"),
+  "Unsafe or incorrect briefing");
+  await db.exec("reset role");
+  assert(await sql("select exists(select from public.focus_sessions where account_id=$1 and status='running')", [account]),
+    "Briefing changed focus state");
+  await asService();
+  console.log("PASS gap-safe rank, block overlap, local week, active block guard and read-only focus expiry");
+
+  const append = (key, fields, args = []) => run("append_reflection", key, fields, args, "Journal only");
+  const initial = await append("initial", "p_body=>'Private text',p_mood_rating=>2,p_tags=>array[' Existing ']");
+  const more = () => append("guided", "p_body=>'More',p_win=>'Private win',p_mood_rating=>5,p_energy_rating=>4,p_tags=>array['existing','New']");
+  const receipt = await more();
+  assert(receipt.id === initial.id && receipt.version > initial.version && receipt.mode === "guided" &&
+    !("body" in receipt) && !("tags" in receipt) && !("moodRating" in receipt) && (await more()).duplicate,
+  "Unsafe or incorrect reflection receipt");
+  const reflection = (await get("get_reflections")).entries[0];
+  assert(reflection.body === "Private text\n\nMore" && reflection.moodRating === 2 && reflection.energyRating === 4 &&
+    reflection.tags.join() === "existing,new", "Journal merge lost existing content");
+  const overflow = await assertSqlState(() => append("overflow", "p_win=>repeat('x',1000)"), "22023", "reflection_overflow", "Append overflow");
+  assert(overflow.detail === "win:987", "Remaining character count is wrong");
+  await assertSqlState(() => append("tags", "p_tags=>$4", [Array.from({ length: 11 }, (_, i) => "tag" + i)]),
+    "22023", "too_many_tags", "Merged tag overflow");
+  await db.exec("reset role");
+  await db.query("update public.journal_entries set deleted_at=now() where id=$1", [receipt.id]);
+  await asService();
+  await assertSqlState(() => append("deleted", "p_win=>'No'"), "23505", "reflection_deleted", "Journal resurrection");
+  assert((await more()).duplicate && !(await get("get_reflections")).entries.length, "Deleted reflection replay or read failed");
+  await db.exec("reset role");
+  assert(await sql(`select count(*)=1 from private.ai_activity_log where token_id=$1 and action='capture_inbox_item'`, [full]),
+    "Capture replay duplicated activity");
+  assert(await sql(`select not exists(select from private.ai_write_receipts where account_id=$1 and response_json::text like '%Private%')`, [account]),
+    "Receipt retained journal text");
+  await db.query("update private.capture_account_quotas set window_count=500 where account_id=$1", [account]);
+  await asService();
+  assert((await get("get_today_briefing")).rateLimit.dailyRemaining === 0, "Daily quota blocked reads");
+  await assertSqlState(() => write("quota", "someday", "Denied"), "54000", "daily_limit_exceeded", "Daily write quota");
+  await db.exec("reset role");
+  await db.query("update private.capture_tokens set window_started_at=now(),window_count=60 where id=$1", [full]);
+  await asService();
+  await assertSqlState(() => get("list_gtd"), "54000", "rate_limited", "Read minute quota");
+  assert((await get("describe_token")).label === "Full" && (await complete()).duplicate, "Quota blocked description or replay");
+  await asOwner(USER_C);
+  const activity = await sql("select public.list_ai_activity(100)");
+  assert(activity.changes.length && activity.readSummary.some((r) => r.action === "get_today_briefing" && r.count === 2)
+    && !JSON.stringify(activity).includes("Private"), "Activity log leaked journal text or lost reads");
+  await db.query("select public.revoke_capture_token($1)", [full]);
+  await asService();
+  await assertSqlState(complete, "28000", "invalid_token", "Revoked replay");
+  await asOwner(USER_B);
+  assert(!JSON.stringify(await sql("select public.list_ai_activity()")).includes('"Full"'), "Foreign activity leaked");
+  console.log("PASS append-only journal, safe receipts, activity grouping, exhausted quotas and revoked replays");
 }

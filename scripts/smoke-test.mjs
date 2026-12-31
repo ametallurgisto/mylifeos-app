@@ -23,5 +23,17 @@ await check("/api/account/export", [401], '"error":"Authentication required."', 
 await check("/api/capture", [401], '"error":"invalid_token"', {
   "cache-control": "no-store", "www-authenticate": 'Bearer realm="life-os-capture"', "x-content-type-options": "nosniff",
 }, "POST");
+const apiHeaders = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+await check("/api/mcp", [405], null, { ...apiHeaders, allow: "POST" });
+await check("/api/mcp", [401], '"error":"invalid_token"', {
+  ...apiHeaders, "www-authenticate": 'Bearer realm="life-os-mcp"',
+}, "POST");
+for (const endpoint of ["today", "schedule", "gtd", "reflection"]) {
+  for (const method of endpoint === "today" ? ["GET"] : ["GET", "POST"]) {
+    await check(`/api/ai/${endpoint}`, [401], '"error":"invalid_token"', {
+      ...apiHeaders, "www-authenticate": 'Bearer realm="life-os-ai"',
+    }, method);
+  }
+}
 await check("/api/health", [200], '"status":"ok"');
 console.log("Runtime smoke verification complete.");

@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { inboxFallback, suggestInboxRouting, type CaptureSuggestion } from "../domain/smart-capture.ts";
+import { AI_BEARER_PATTERN } from "../domain/ai-scopes.ts";
+import { readJson, MAX_PAYLOAD_BYTES } from "./ai-api-core.ts";
 
-export const CAPTURE_TOKEN_PATTERN = /^Bearer (los_cap_[A-Za-z0-9_-]{43})$/;
+export const CAPTURE_TOKEN_PATTERN = AI_BEARER_PATTERN;
 export const MAX_CAPTURE_BODY_CHARS = 10_000;
-export const MAX_CAPTURE_PAYLOAD_BYTES = 65_536;
+export const MAX_CAPTURE_PAYLOAD_BYTES = MAX_PAYLOAD_BYTES;
 
 type RpcError = { message?: string; code?: string; details?: string | null };
 type RpcResult = { data: unknown; error: RpcError | null };
@@ -51,10 +53,9 @@ function rpcFailure(error: RpcError) {
       case "28000":
         return invalidToken();
       case "account_inactive":
-      case "42501":
-        return respond(403, { error: "account_inactive" });
+      case "insufficient_scope":
+        return respond(403, { error: reason });
       case "idempotency_conflict":
-      case "23505":
         return respond(409, { error: "idempotency_conflict" });
       case "daily_limit_exceeded":
       case "rate_limited":
@@ -69,37 +70,19 @@ function rpcFailure(error: RpcError) {
         return respond(400, { error: reason === "invalid_dedupe_key" ? reason : "invalid_body" });
     }
   }
+  if (error.code === "PGRST202" || error.code === "42883") return respond(503, { error: "not_configured" });
   return respond(500, { error: "capture_failed" });
 }
 
 async function readPayload(request: Request) {
-  const reader = request.body?.getReader();
-  if (!reader) return respond(400, { error: "invalid_json" });
-  try {
-    const bytes = new Uint8Array(MAX_CAPTURE_PAYLOAD_BYTES);
-    let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (size + value.byteLength > bytes.length) {
-        void reader.cancel().catch(() => {});
-        return respond(413, { error: "payload_too_large" });
-      }
-      bytes.set(value, size);
-      size += value.byteLength;
-    }
-    const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
-    const parsed = payloadSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) {
-      const badKey = parsed.error.issues.some((issue) => issue.path[0] === "dedupeKey");
-      return respond(400, { error: badKey ? "invalid_dedupe_key" : "invalid_body" });
-    }
-    return parsed.data;
-  } catch {
-    return respond(400, { error: "invalid_json" });
-  } finally {
-    reader.releaseLock();
+  const payload = await readJson(request);
+  if (!payload.ok) return respond(payload.status, { error: payload.error });
+  const parsed = payloadSchema.safeParse(payload.data);
+  if (!parsed.success) {
+    const badKey = parsed.error.issues.some((issue) => issue.path[0] === "dedupeKey");
+    return respond(400, { error: badKey ? "invalid_dedupe_key" : "invalid_body" });
   }
+  return parsed.data;
 }
 
 function sha256(value: string) {
