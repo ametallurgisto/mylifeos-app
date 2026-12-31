@@ -10,7 +10,7 @@
     "lint": "eslint",
     "db:verify": "node scripts/verify-database.mjs",
     "smoke": "node scripts/smoke-test.mjs",
-    "check": "pnpm lint && pnpm run db:verify && pnpm build"
+    "check": "pnpm test && pnpm lint && pnpm run db:verify && pnpm build"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

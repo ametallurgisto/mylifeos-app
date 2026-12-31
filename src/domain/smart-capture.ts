@@ -1,4 +1,5 @@
 import type { EnergyLevel } from "./planner.ts";
+import type { AppView } from "./navigation.ts";
 
 export type SmartCaptureKind = "inbox" | "task" | "shopping" | "expense" | "income" | "learning";
 export type CapturePreviewChip = {
@@ -158,4 +159,55 @@ export function parseSmartCapture(input: string, todayIso: string, defaultCurren
   if (energyToken) chips.push({ id: "energy", label: `${energy} energy`, tone: "teal" });
 
   return { ...capture, chips };
+}
+
+export type CaptureSuggestion = Omit<ParsedCapture, "raw" | "cleanTitle"> & {
+  view: AppView;
+  title: string;
+};
+
+export function safeDateKeyInZone(input: string | Date, timeZone: string): string {
+  const date = new Date(input);
+  if (!Number.isFinite(date.getTime())) return new Date().toISOString().slice(0, 10);
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      year: "numeric", month: "2-digit", day: "2-digit", timeZone,
+    }).formatToParts(date);
+    const part = (type: string) => parts.find((entry) => entry.type === type)!.value;
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+export function inboxFallback(input: string, currency: string): CaptureSuggestion {
+  const firstLine = input.trim().split(/[\r\n]/, 1)[0];
+  return {
+    kind: "inbox", view: "inbox", title: (firstLine.trim() || input.trim()).slice(0, 180),
+    estimateMinutes: 25, energy: "Medium", targetDate: null, targetDateLabel: null,
+    amount: null, currency, quantity: "", url: "",
+    chips: [{ id: "intent", label: "Inbox capture", tone: "neutral" }],
+  };
+}
+
+export function suggestInboxRouting(
+  input: string, capturedAtIso: string, timeZone: string, defaultCurrency = "USD",
+): CaptureSuggestion {
+  if (/[\r\n]/.test(input) || input.trim().length > 240) return inboxFallback(input, defaultCurrency);
+
+  const capturedOn = safeDateKeyInZone(capturedAtIso, timeZone);
+  const parsed = parseSmartCapture(input, capturedOn, defaultCurrency);
+  const views: Record<SmartCaptureKind, AppView> = {
+    inbox: "inbox",
+    task: parsed.targetDate && parsed.targetDate !== capturedOn ? "week" : "today",
+    shopping: "lifestyle",
+    learning: "learning",
+    expense: "money",
+    income: "money",
+  };
+  const { kind, cleanTitle, estimateMinutes, energy, targetDate, targetDateLabel, amount, currency, quantity, url, chips } = parsed;
+  return {
+    kind, view: views[kind], title: cleanTitle.slice(0, 180), estimateMinutes, energy,
+    targetDate, targetDateLabel, amount, currency, quantity, url, chips,
+  };
 }

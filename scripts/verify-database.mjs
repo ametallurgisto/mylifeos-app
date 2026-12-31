@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,7 @@ const migrationFiles = [
   "202610040019_gtd_workflow.sql",
   "202610040020_daily_journal.sql",
   "202610040021_public_beta_access.sql",
+  "202610040022_capture_api.sql",
 ];
 
 const accountScopedTables = [
@@ -46,6 +48,7 @@ const USER_A = "10000000-0000-0000-0000-000000000001";
 const USER_B = "20000000-0000-0000-0000-000000000002";
 const USER_C = "30000000-0000-0000-0000-000000000003";
 const USER_D = "40000000-0000-0000-0000-000000000004";
+const privateRestrictedTables = ["capture_tokens", "capture_account_quotas", "capture_receipts"];
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -67,6 +70,209 @@ async function assertRejected(operation, message) {
 }
 
 const db = new PGlite();
+
+async function assertSqlState(operation, expectedCode, expectedMessagePart, description) {
+  try {
+    await operation();
+  } catch (error) {
+    assert(error.code === expectedCode && error.message.includes(expectedMessagePart),
+      `${description}: expected ${expectedCode} ${expectedMessagePart}, received ${error.code}`);
+    return error;
+  }
+  throw new Error(`${description}: operation succeeded unexpectedly`);
+}
+
+async function asOwner(userId) {
+  await db.exec("reset role; set role authenticated");
+  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [userId]);
+}
+
+async function asService() {
+  await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false); set role service_role");
+  assert((await scalar(db, "select auth.uid()")) === null, "Service inherited the previous user");
+}
+
+function hash(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+async function createToken(label) {
+  return (await db.query("select * from public.create_capture_token($1, $2, $3)",
+    [label, `los_cap_${hash(label).slice(0, 8)}`, hash(label)])).rows[0];
+}
+
+function capture(label, body, key = null) {
+  return scalar(db, "select public.capture_inbox_item_for_token($1, $2, $3, $4)",
+    [hash(label), body, hash(body.trim()), key === null ? null : hash(key)]);
+}
+
+async function verifyCapturePrivileges() {
+  for (const table of privateRestrictedTables) {
+    const qualified = `private.${table}`;
+    assert(await scalar(db, "select relrowsecurity from pg_class where oid = $1::regclass", [qualified]), `No RLS on ${qualified}`);
+    assert(await scalar(db, "select not exists (select from pg_policies where schemaname = 'private' and tablename = $1)", [table]),
+      `Unexpected policy on ${qualified}`);
+    for (const role of ["anon", "authenticated"]) {
+      assert(!(await scalar(db, "select has_table_privilege($1, $2, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')",
+        [role, qualified])), `${role} retains privileges on ${qualified}`);
+    }
+  }
+  const canExecute = (role, signature) => scalar(db, "select has_function_privilege($1, $2, 'EXECUTE')", [role, signature]);
+  const serviceRpc = "public.capture_inbox_item_for_token(text,text,text,text)";
+  for (const role of ["anon", "authenticated"]) {
+    assert(!(await canExecute(role, serviceRpc)), `${role} can call service capture`);
+    assert(!(await canExecute(role, "private.capture_owner_account_id()")), `${role} can call owner helper`);
+  }
+  assert(await canExecute("service_role", serviceRpc), "Service cannot call capture");
+  for (const signature of ["create_capture_token(text,text,text)", "list_capture_tokens()", "revoke_capture_token(uuid)",
+    "promote_inbox_item_to_scheduled_task(uuid,bigint,text,text,integer,text,uuid,uuid,date)"]) {
+    assert(!(await canExecute("anon", `public.${signature}`)), `anon can execute ${signature}`);
+    assert(await canExecute("authenticated", `public.${signature}`), `Owners cannot execute ${signature}`);
+  }
+  assert(await scalar(db, `select not exists (select from information_schema.columns where table_schema = 'public'
+    and table_name = 'inbox_items' and column_name in ('token_hash','dedupe_key','dedupe_key_hash','body_hash'))`),
+  "Inbox exposes private capture metadata");
+  console.log("PASS private capture tables deny client access and capture RPC grants match their roles");
+}
+
+async function verifyCaptureTokens(accountB) {
+  await asOwner(USER_A);
+  await assertSqlState(() => createToken("  "), "22023", "invalid_token", "Empty token label");
+  const tokenA = await createToken("Phone A");
+  assert(tokenA.label === "Phone A" && !("token_hash" in tokenA), "Token creation leaked or omitted metadata");
+  const revoked = await createToken("Old token");
+  for (let i = 0; i < 8; i++) await createToken(`Device ${i}`);
+  await assertSqlState(() => createToken("Overflow"), "54000", "token_limit_reached", "Eleventh active token");
+  await db.query("select public.revoke_capture_token($1)", [revoked.id]);
+  await createToken("Replacement");
+  const listed = (await db.query("select * from public.list_capture_tokens()")).rows;
+  assert(listed.length === 11 && listed.at(-1).id === revoked.id && listed.at(-1).revoked_at &&
+    listed.every((row) => !("token_hash" in row)), "Token list did not isolate revoked credentials");
+
+  await asOwner(USER_B);
+  const tokenB = await createToken("Phone B");
+  const listedB = (await db.query("select * from public.list_capture_tokens()")).rows;
+  assert(listedB.length === 1 && listedB[0].id === tokenB.id,
+    "User B can see another owner's tokens");
+  await assertSqlState(() => db.query("select public.revoke_capture_token($1)", [tokenA.id]),
+    "22023", "token_not_found", "Cross-account revocation");
+  await db.exec("reset role");
+  await db.query("update public.accounts set status = 'suspended' where id = $1", [accountB]);
+  await asOwner(USER_B);
+  await assertSqlState(() => createToken("Suspended"), "42501", "account_inactive", "Suspended token creation");
+  await assertSqlState(() => db.query("select * from public.list_capture_tokens()"), "42501", "account_inactive", "Suspended listing");
+  await assertSqlState(() => db.query("select public.revoke_capture_token($1)", [tokenB.id]), "42501", "account_inactive", "Suspended revocation");
+  await asService();
+  await assertSqlState(() => capture("Phone B", "Blocked"), "42501", "account_inactive", "Suspended capture");
+  await db.exec("reset role");
+  await db.query("update public.accounts set status = 'active' where id = $1", [accountB]);
+  assert(await scalar(db, "select window_started_at is null and window_count = 0 from private.capture_tokens where id = $1", [tokenB.id]),
+    "An unsuccessful capture started a quota window");
+  console.log("PASS owner token creation, cap, listing, revocation, isolation and suspended account checks");
+}
+
+async function verifyCaptures(accountA, accountB) {
+  await asService();
+  for (const label of ["Unknown", "Old token"]) {
+    await assertSqlState(() => capture(label, "Denied"), "28000", "invalid_token", "Unknown or revoked token");
+  }
+  await assertSqlState(() => capture("Unknown", "  "), "22023", "invalid_body", "Blank input before lookup");
+  await assertSqlState(() => capture("Phone A", "a".repeat(10001)), "22023", "invalid_body", "Oversized body");
+  await assertSqlState(() => db.query("select public.capture_inbox_item_for_token($1,'body',$2,'bad')", [hash("Phone A"), hash("body")]),
+    "22023", "invalid_dedupe_key", "Malformed key hash");
+  const first = await capture("Phone A", "  Private thought  ", "shared-key");
+  assert(!first.duplicate && first.status === "in_inbox" && first.item.body === "Private thought" &&
+    first.item.source === "api" && first.item.sourceLabel === "Phone A" && first.item.kind === "capture" &&
+    first.rateLimit.remaining === 59 && first.rateLimit.dailyRemaining === 499 && first.timezone === "Africa/Cairo",
+  "Incorrect service capture metadata");
+  const replay = () => capture("Phone A", "Private thought", "shared-key");
+  const duplicate = await replay();
+  assert(duplicate.duplicate && duplicate.item.id === first.item.id && duplicate.rateLimit.remaining === 59 &&
+    duplicate.rateLimit.dailyRemaining === 499, "Replay charged quota or inserted a second item");
+  await assertSqlState(() => capture("Phone A", "Different", "shared-key"), "23505", "idempotency_conflict", "Conflicting replay");
+  const second = await capture("Phone B", "Other thought", "shared-key");
+  assert(!second.duplicate && second.item.id !== first.item.id && second.item.body === "Other thought" &&
+    second.item.sourceLabel === "Phone B" && second.currency === "USD" && second.rateLimit.remaining === 59,
+  "Another token reused User A's receipt or quota");
+  const toRelease = await capture("Phone B", "Release this", "release-key");
+
+  const promote = (id, version, date) => scalar(db,
+    "select id from public.promote_inbox_item_to_scheduled_task($1,$2,'  Plan  ','  Start  ',25,'medium',null,null,$3)",
+    [id, version, date]);
+  await asOwner(USER_A);
+  await assertSqlState(() => promote(second.item.id, second.item.version, null), "P0001", "no longer available", "Foreign inbox promotion");
+  await asOwner(USER_B);
+  for (const version of [null, second.item.version + 1]) {
+    await assertSqlState(() => promote(second.item.id, version, null), "P0001", "changed", "Invalid inbox version");
+  }
+  const tomorrow = await scalar(db, "select ((clock_timestamp() at time zone 'UTC')::date + 1)::text");
+  const web = (await db.query("select * from public.capture_inbox_item('Web thought')")).rows[0];
+  for (const [item, date] of [[second.item, null], [web, tomorrow]]) {
+    const task = await promote(item.id, item.version, date);
+    assert(await scalar(db, `select scheduled_for = coalesce($2::date, (clock_timestamp() at time zone 'UTC')::date)
+      and priority_rank = 1 and title = 'Plan' and next_action = 'Start' and gtd_list = 'next_action'
+      and status = 'open' and clarified_at is not null from public.tasks where id = $1`, [task, date]), "Wrong scheduled task or rank");
+    assert(await scalar(db, `select processed_at is not null and resolution = 'next_action' and resolved_record_id = $2
+      and processing_started_at is null and processing_user_id is null from public.inbox_items where id = $1`, [item.id, task]),
+    "Promotion did not resolve the inbox item");
+  }
+  await db.query("select public.process_inbox_gtd($1,$2,'release')", [toRelease.item.id, toRelease.item.version]);
+  await asService();
+  for (const [original, key, status] of [[second, "shared-key", "processed"], [toRelease, "release-key", "released"]]) {
+    const again = await capture("Phone B", original.item.body, key);
+    assert(again.duplicate && again.item.id === original.item.id && again.status === status &&
+      again.rateLimit.remaining === 58 && again.rateLimit.dailyRemaining === 498, "Replay recreated a resolved item or lost its status");
+  }
+  console.log("PASS service capture, per-token replay, conflict, Inbox scheduling, processed and released status");
+
+  await db.exec("reset role");
+  await db.query("update public.profiles set timezone = 'Invalid/Zone' where user_id = $1", [USER_B]);
+  await db.query(`insert into public.subscriptions (account_id, name, amount, currency, cadence, next_renewal_on)
+    values ($1,'Subscription',5,'GBP','monthly',current_date + 1)`, [accountB]);
+  await asService();
+  const fallback = await capture("Phone B", "Check timezone");
+  assert(fallback.timezone === "UTC" && fallback.currency === "GBP", "Invalid timezone or subscription fallback failed");
+  await db.exec("reset role");
+  await db.query("update public.profiles set timezone = 'UTC' where user_id = $1", [USER_B]);
+  await db.query(`insert into public.transactions (account_id, occurred_on, direction, amount, currency)
+    values ($1,(now() at time zone 'UTC')::date,'expense',5,'EUR')`, [accountB]);
+  await asService();
+  assert((await capture("Phone B", "Transaction")).currency === "EUR", "Transaction did not take precedence");
+  await db.exec("reset role");
+  await db.query(`insert into public.budgets (account_id, name, category, amount, currency, period_start, period_end)
+    values ($1,'Monthly','General',25,'EGP',current_date - 2,current_date + 2)`, [accountB]);
+  await asService();
+  assert((await capture("Phone B", "Budget")).currency === "EGP", "Active budget did not take precedence");
+  console.log("PASS invalid timezone fallback and planner currency precedence");
+
+  for (let i = 2; i <= 60; i++) {
+    const accepted = await capture("Phone A", "Minute quota");
+    assert(accepted.rateLimit.remaining === 60 - i, "Unexpected minute quota");
+  }
+  const minuteError = await assertSqlState(() => capture("Phone A", "Overflow"), "54000", "rate_limited", "61st token write");
+  assert(/^[1-9]\d*$/.test(minuteError.detail) && Number(minuteError.detail) <= 60, "Minute retry detail missing");
+  assert((await replay()).rateLimit.remaining === 0, "Minute limit prevented replay");
+  await db.exec("reset role");
+  await db.query("update private.capture_account_quotas set window_count = 499 where account_id = $1", [accountA]);
+  await asService();
+  const last = await capture("Replacement", "Final write", "final-key");
+  assert(last.rateLimit.dailyRemaining === 0, "500th account write failed");
+  const dailyError = await assertSqlState(() => capture("Replacement", "Overflow"), "54000", "daily_limit_exceeded", "501st account write");
+  assert(/^[1-9]\d*$/.test(dailyError.detail) && Number(dailyError.detail) <= 86400, "Daily retry detail missing");
+  const finalReplay = await capture("Replacement", "Final write", "final-key");
+  assert(finalReplay.duplicate && finalReplay.rateLimit.remaining === 59 && (await replay()).rateLimit.dailyRemaining === 0,
+    "Daily quota failure charged minute quota or did not apply across tokens");
+  await db.exec("reset role");
+  await db.query("update private.capture_tokens set window_started_at = now() - interval '2 minutes' where token_hash = $1", [hash("Phone A")]);
+  await db.query("update private.capture_account_quotas set window_started_at = now() - interval '25 hours' where account_id = $1", [accountA]);
+  await asService();
+  const expiredReplay = await replay();
+  assert(expiredReplay.rateLimit.remaining === 60 && expiredReplay.rateLimit.dailyRemaining === 500, "Stale counters returned on replay");
+  const fresh = await capture("Phone A", "New windows");
+  assert(fresh.rateLimit.remaining === 59 && fresh.rateLimit.dailyRemaining === 499, "Quota windows failed to reset");
+  await db.exec("reset role");
+  console.log("PASS minute and account quotas, retry details, rollback, unrestricted replay and window resets");
+}
 
 try {
   await db.exec(`
@@ -779,7 +985,9 @@ try {
   assert(!(await scalar(db, "select has_schema_privilege('authenticated', 'private', 'USAGE')")), "Authenticated users can access the private schema");
   console.log("PASS policy predicates, operational read-only rules, anonymous grants, and private-schema isolation are complete");
 
-  await db.exec("reset role");
+  await verifyCapturePrivileges();
+  await verifyCaptureTokens(accountB);
+  await verifyCaptures(accountA, accountB);
   const grantB = await scalar(db, "select id from public.access_grants where user_id = $1", [USER_B]);
   await db.exec("set role authenticated");
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER_B]);
@@ -788,7 +996,9 @@ try {
   await db.query("insert into public.task_decision_profiles (account_id, task_id, urgent, important, impact, effort) values ($1, $2, false, true, 7, 5)", [accountB, taskB]);
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER_A]);
   await db.query("select public.admin_set_access_status($1, 'paused')", [grantB]);
-  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER_B]);
+  await asService();
+  await assertSqlState(() => capture("Phone B", "Paused"), "42501", "account_inactive", "Paused service capture");
+  await asOwner(USER_B);
   assert(Number(await scalar(db, "select count(*) from public.profiles where user_id = $1", [USER_B])) === 0, "Paused account retained planner read access");
   assert(Number(await scalar(db, "select count(*) from public.task_decision_profiles where task_id = $1", [taskB])) === 0, "Paused account retained Smart Prioritize read access");
   await assertRejected(
@@ -805,7 +1015,9 @@ try {
   );
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER_A]);
   await db.query("select public.admin_set_access_status($1, 'active')", [grantB]);
-  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER_B]);
+  await asService();
+  assert((await capture("Phone B", "Resumed")).status === "in_inbox", "Resumed capture failed");
+  await asOwner(USER_B);
   assert(Number(await scalar(db, "select count(*) from public.profiles where user_id = $1", [USER_B])) === 1, "Resumed account did not regain planner access");
   console.log("PASS owner pause blocks active sessions at RLS and write-trigger layers, and resume restores access");
 
@@ -821,8 +1033,23 @@ try {
   const focusC = await scalar(db, "insert into public.focus_sessions (account_id,task_id,task_title,label,planned_seconds,remaining_seconds,focused_seconds,status,end_reason,completed_at) values ($1,$2,'Cascading deletion check','Just start',300,0,300,'completed','timer_elapsed',now()) returning id", [accountC, taskC]);
   await db.exec("set role authenticated");
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [USER_C]);
+  await createToken("Phone C");
+  await asService();
+  await capture("Phone C", "Remove this", "delete-key");
+  await db.exec("reset role");
+  const captureCounts = new Map();
+  for (const table of privateRestrictedTables) {
+    assert(await scalar(db, `select exists(select from private.${table} where account_id = $1)`, [accountC]), `Missing ${table} fixture`);
+    captureCounts.set(table, await scalar(db, `select count(*) from private.${table} where account_id in ($1,$2)`, [accountA, accountB]));
+  }
+  await asOwner(USER_C);
   assert(Boolean(await scalar(db, "select public.delete_own_account()")), "Self-service deletion did not report success");
   await db.exec("reset role");
+  for (const table of privateRestrictedTables) {
+    assert(!(await scalar(db, `select exists(select from private.${table} where account_id = $1)`, [accountC])), `Deletion retained ${table}`);
+    assert((await scalar(db, `select count(*) from private.${table} where account_id in ($1,$2)`, [accountA, accountB])) === captureCounts.get(table),
+      `Deletion affected another owner's ${table}`);
+  }
   assert(Number(await scalar(db, "select count(*) from auth.users where id = $1", [USER_C])) === 0, "Self-service deletion retained the auth identity");
   assert(Number(await scalar(db, "select count(*) from public.accounts where id = $1", [accountC])) === 0, "Self-service deletion retained the account");
   assert(Number(await scalar(db, "select count(*) from public.tasks where account_id = $1", [accountC])) === 0, "Self-service deletion retained planner records");

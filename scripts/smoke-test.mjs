@@ -1,7 +1,7 @@
 const baseUrl = (process.env.BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 
-async function check(path, expectedStatuses, requiredText, requiredHeaders = {}) {
-  const response = await fetch(`${baseUrl}${path}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+async function check(path, expectedStatuses, requiredText, requiredHeaders = {}, method = "GET") {
+  const response = await fetch(`${baseUrl}${path}`, { method, redirect: "manual", signal: AbortSignal.timeout(8000) });
   if (!expectedStatuses.includes(response.status)) throw new Error(`${path} returned ${response.status}`);
   const body = await response.text();
   if (requiredText && !body.includes(requiredText)) throw new Error(`${path} did not contain ${requiredText}`);
@@ -20,5 +20,8 @@ await check("/app", [200, 307, 308], null);
 await check("/access", [307, 308], null);
 await check("/admin/access", [307, 308], null);
 await check("/api/account/export", [401], '"error":"Authentication required."', { "cache-control": "no-store", "x-content-type-options": "nosniff" });
+await check("/api/capture", [401], '"error":"invalid_token"', {
+  "cache-control": "no-store", "www-authenticate": 'Bearer realm="life-os-capture"', "x-content-type-options": "nosniff",
+}, "POST");
 await check("/api/health", [200], '"status":"ok"');
 console.log("Runtime smoke verification complete.");
