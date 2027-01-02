@@ -1,57 +1,38 @@
-# LIFE OS production application
+# LIFE OS
 
-This is the production codebase that follows the validated spreadsheet and high-fidelity web prototype. It is intentionally separate from `master-planner-web-prototype` so the approved reference remains unchanged.
+A calm personal operating system for planning, focus, routines, reflection, and everyday life — live at [mylifeosplanner.com](https://mylifeosplanner.com) and open source on [GitHub](https://github.com/ametallurgisto/mylifeos-app).
 
-## Production status
+## Capabilities
 
-- Next.js App Router with TypeScript strict mode
-- Responsive production shell with functional Today and Inbox views
-- Typed planner domain and repository boundary
-- Accessible quick capture, priority completion, low-energy mode, and restart flow
-- Installable-web-app metadata foundation
-- Reduced-motion support and keyboard-visible focus states
-- Executable PostgreSQL/Supabase schema for all eight hubs
-- Account-scoped row-level security and cross-account relationship protection
-- Auth-user bootstrap for profile, preferences, and eight default hubs
-- Embedded PostgreSQL migration and isolation verification
-- Cookie-based Supabase SSR authentication foundation
-- Google OAuth and email magic-link flows
-- Protected cloud application route and account-scoped repository
-- Three-step onboarding for name, timezone, realistic capacity, week start, and attention support
-- Transactional Inbox-to-Today processing with task estimates, energy, and next actions
-- Guided GTD processing with Next Actions, Waiting For, Someday/Maybe, Projects, Reference, contexts, and calm follow-up cues
-- Capacity-aware Week planning with an unscheduled backlog and accessible task rescheduling
-- Four-step, non-punitive Weekly Review with atomic task decisions and next-week outcomes
-- Functional Outcomes hub connecting goals, projects, milestones, measurable progress, and Today actions
-- ADHD-friendly Routines hub with minimum versions, flexible weekly targets, and intentional rest
-- Low-pressure Learning hub with an active shelf, saved queue, progress, completion, and linked takeaways
-- Private Daily Journal & Reflection with quick, guided, and free writing, autosave, searchable history, and deterministic patterns without streaks
-- Calm Money hub with monthly visibility, category guardrails, transactions, and recurring commitments
-- Non-clinical Health hub for personal signals, lightweight trends, movement, and recovery context
-- Low-pressure Lifestyle hub combining shopping, recipes, and a watchlist without turning saved ideas into obligations
-- Desktop and mobile live-flow verification against the configured Supabase project
-- Production health endpoint, runtime smoke checks, recovery screens, CI workflow, and deployment runbook
-- Public Privacy, Terms, and Support experiences with account-bound private support requests
-- Authenticated JSON data export and guarded self-service account deletion
+- **Interface & feedback:** Liquid Glass themes (Obsidian Glass, Midnight Aurora, Warm Frost), motion primitives, procedural Web Audio SFX, reduced-motion/transparency support, and keyboard-visible focus states.
+- **Navigation & triage:** 5-anchor navigation shell with 1-click inline Attention Triage, quick capture with smart natural-language parsing, energy adaptation, Start Fresh / Shut Down Day rituals, and living signals.
+- **All 8 hubs:** Plan (Today, Inbox, GTD, Prioritize, Time Blocking, Week, Weekly Review, Focus Sessions), Outcomes (goals, projects, milestones), Routines (minimum versions, flexible targets, intentional rest, optional reminder times), Learning, Reflection (private Daily Journal with guided and free writing), Money (manual guardrails, transactions, recurring commitments), Health (manual signals and movement logs), and Lifestyle (shopping, recipes, watchlist).
+- **Backend & security:** Next.js App Router with TypeScript strict mode, Supabase SSR + Bearer JWT auth (Google, Sign in with Apple ready, email magic links), PostgreSQL schema with account-scoped RLS and composite foreign keys, embedded PGlite database verification, health endpoint, runtime smoke checks, and CI.
+- **AI & Capture integrations:** Scoped Capture API (`POST /api/capture`), stateless Streamable HTTP MCP server (`POST /api/mcp`), and REST endpoints (`/api/ai/{today,schedule,gtd,reflection}`) with per-token scopes, SHA-256 hash-only storage, quotas, idempotency, and activity logging.
+- **Privacy & mobile foundation:** Public Privacy, Terms, and Support pages, JSON account export, guarded self-service account deletion (with email release for clean re-registration and Apple TN3194 token revocation support), dynamic Apple App Site Association (`/.well-known/apple-app-site-association`), idempotent mobile capture RPC, compact Today snapshot RPC, and deterministic shared domain test fixtures.
 
-The public preview continues to use an explicit demo adapter. The protected `/app` route switches to the Supabase repository after project configuration. See the numbered implementation notes in `docs/`, including [`docs/STEP_19_GTD_WORKFLOW.md`](docs/STEP_19_GTD_WORKFLOW.md) for the connected GTD workspace.
-
-Release operations are documented in [`docs/PRODUCTION_READINESS_AUDIT.md`](docs/PRODUCTION_READINESS_AUDIT.md) and [`docs/PRODUCTION_RUNBOOK.md`](docs/PRODUCTION_RUNBOOK.md).
+The public preview uses an explicit demo adapter, while `/app` switches to the Supabase repository once configured. Implementation notes live in [`docs/`](docs/), including [`docs/STEP_19_GTD_WORKFLOW.md`](docs/STEP_19_GTD_WORKFLOW.md), [`docs/PRODUCTION_READINESS_AUDIT.md`](docs/PRODUCTION_READINESS_AUDIT.md), and [`docs/PRODUCTION_RUNBOOK.md`](docs/PRODUCTION_RUNBOOK.md).
 
 ## Local development
 
-Use the bundled Node runtime when Node is not on the normal shell path:
-
 ```bash
-PATH=/Users/ahmedkhalaf/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:/Users/ahmedkhalaf/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback:$PATH pnpm dev
+pnpm install
+cp .env.example .env.local
+pnpm dev
 ```
 
-Then open `http://localhost:3000`.
+Fill in the Supabase values in `.env.local` for cloud auth and persistence, then open `http://localhost:3000`.
 
 ## Quality checks
 
 ```bash
+pnpm test
 pnpm lint
+pnpm run db:verify
 pnpm build
-pnpm db:verify
+pnpm check
 ```
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026-2027 Ahmed Khalaf.
